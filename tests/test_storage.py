@@ -154,3 +154,61 @@ def test_site_events_filter_by_slug(monkeypatch):
     assert [e["name"] for e in core._site_events(core.HSN_CFG)] == ["A", "B"]
     mp = core.SiteConfig(**{**core.HSN_CFG.__dict__, "slug": "myprotein"})
     assert [e["name"] for e in core._site_events(mp)] == ["B"]
+
+
+def test_price_windows_include_today_once():
+    today = date(2026, 3, 1)
+    points = [((today - timedelta(days=age)).isoformat(), price)
+              for age, price in [(120, 1), (119, 2), (90, 90), (89, 3),
+                                 (30, 4), (29, 5), (0, 6)]]
+    stats = core._price_stats(points, today.isoformat())
+    assert stats["min30"] == 5
+    assert (stats["min90"], stats["max90"]) == (3, 6)
+    assert stats["history"][0] == list(points[1])
+    assert stats["minAll"] == 1
+
+
+def test_api_tied_prices_share_live_rank(cfg, tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(core, "DOCS_DIR", tmp_path)
+    core.append_rows([_scraped(size=f"{i}Kg", px_kg_proteine=cost)
+                      for i, cost in enumerate([20, 20, 25], 1)], cfg)
+    api = json.loads(core.generate_api([cfg]).read_text(encoding="utf-8"))
+    sizes = api["products"][0]["sizes"]
+    assert [(s["rank"], s["of"]) for s in sizes] == [(1, 3), (1, 3), (3, 3)]
+
+
+def test_history_export_rebuild(cfg, tmp_path, monkeypatch):
+    from contextlib import closing
+    import sqlite3
+    from history_export import export_history
+
+    monkeypatch.setattr(core, "DOCS_DIR", tmp_path)
+    core.append_rows([_scraped(en_stock=False)], cfg)
+    export_history([cfg])
+    with closing(sqlite3.connect(export_history([cfg]))) as db:
+        assert db.execute('SELECT site, "Prix (€)", "En stock", DDM FROM prices').fetchall() == [
+            ("test", 29.9, 0, None)
+        ]
+
+
+def test_missing_ingredients_are_unknown():
+    assert core._detect_sweeteners("", "Whey") == []
+
+
+def test_compare_three_merchants_by_tier(cfg, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setattr(core, "DOCS_DIR", tmp_path)
+    sites = [replace(cfg, brand=brand, slug=brand.lower()) for brand in ("Alpha", "Beta", "Gamma")]
+    for site, price in zip(sites, [50, 51, 60]):
+        core.append_rows([_scraped(name="Whey native", px_kg_proteine=price)], site)
+    core.append_rows([_scraped(name="Isolat de soja", url="https://www.test.fr/soja", ingredients="protéine de soja",
+                               px_kg_proteine=15)], sites[0])
+    core.generate_comparatif(sites)
+    html = (tmp_path / core.COMPARATIF_DOCS).read_text(encoding="utf-8")
+    assert html.count("class='vs-tie'") == 2
+    assert "class='vs-lose'>+20%" in html
+    assert "data-tier='vegan'" in html
+    assert "data-tier='superieure'" in html
+    assert "Un seul marchand" in html

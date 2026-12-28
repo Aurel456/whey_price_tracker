@@ -26,6 +26,9 @@ from pathlib import Path
 from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
 from playwright_stealth import Stealth
 
+import theme
+import guides
+
 # ── Configuration ─────────────────────────────────────────────────────────────
 ROOT_DIR         = Path(__file__).parent
 DATA_DIR         = ROOT_DIR / "data"
@@ -137,7 +140,7 @@ OMEGA3_URLS = [
     "https://www.hsnstore.fr/marques/essential-series/ultra-omega-3-tg-ifos-1000mg",
 ]
 
-# Créatine (poudre, métrique : €/kg de créatine pure)
+# Créatine (poudre, métrique : €/kg de poudre de créatine)
 CREATINE_URLS = [
     "https://www.hsnstore.fr/marques/raw-series/creatine-excell-100-creapure-en-poudre",
     "https://www.hsnstore.fr/marques/raw-series/creatine-monohydratee-en-poudre-200-mesh",
@@ -667,7 +670,7 @@ def _detect_sweeteners(ingredients: str, name: str) -> list:
     if not out:
         # Pas d'édulcorant détecté → considéré "sans édulcorant" (sauf si le mot
         # "édulcorant" apparaît mais qu'on n'a pas matché — alors on s'abstient).
-        if "édulcorant" not in s and "edulcorant" not in s:
+        if s.strip() and "édulcorant" not in s and "edulcorant" not in s:
             out.append("sans_edulcorant")
         elif "sans édulcorant" in name_l or "sans edulcorant" in name_l:
             out.append("sans_edulcorant")
@@ -746,7 +749,7 @@ def _detect_whey_type(ingredients: str, name: str) -> list:
 OMEGA3_TYPE_LABELS = {
     "form_tg":   "Triglycéride (TG)",
     "form_ee":   "Ester éthylique (EE)",
-    "ifos":      "IFOS certifié",
+    "ifos":      "Mention IFOS",
 }
 
 CREATINE_TYPE_LABELS = {
@@ -982,7 +985,7 @@ def _enrich_row(row: dict, nutri: dict, ptype: str = None) -> dict:
         row["categorie"] = "Oméga-3"
 
     elif ptype == "creatine":
-        # €/kg de créatine (≈ €/kg produit, monohydrate ~99% pur)
+        # €/kg de poudre, calculé sur le poids net indiqué
         size_kg = _parse_size_kg(row.get("size", ""))
         if size_kg and price:
             row["cout_kg_creatine"] = round(price / size_kg, 2)
@@ -1442,10 +1445,8 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
 
     data_json = json.dumps(chart_rows, ensure_ascii=False, default=str)
     history_json = json.dumps(history_json_data, ensure_ascii=False, default=str)
-    today_str = date.today().strftime("%d/%m/%Y")
-
-    # Collect unique dates for trend data
-    dates = sorted(set(r["date"] for r in chart_rows))
+    dates = sorted({str(r["Date"]) for r in rows if r.get("Date")})
+    today_str = date.fromisoformat(dates[-1]).strftime("%d/%m/%Y") if dates else "—"
     all_products = list(dict.fromkeys(r["produit"] for r in chart_rows))
 
     html = (
@@ -1621,13 +1622,13 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
         "  .trend-controls select { max-width: 100%; }\n"
         "  #detailTable { min-width: 1040px; }\n"
         "}\n"
-        "</style>\n"
+        f"{theme.CSS}</style>\n"
         "</head>\n"
-        "<body>\n"
+        f"<body class='dashboard'>{theme.NAV}\n"
         "<nav class='topnav'>"
         f"<a href='{COMPARATIF_DOCS}'>← Comparatif des sites</a>"
-        f"<a href='__RECO_HREF__'>✨ Recommandations {cfg.brand}</a>"
-        + (f"<a href='{cfg.other_dashboard_docs}'>Dashboard {cfg.other_brand} →</a>" if cfg.other_brand else "")
+        f"<a href='__RECO_HREF__'>Recommandations {cfg.brand}</a>"
+        + (f"<a href='{cfg.other_dashboard_docs}'>Suivi {cfg.other_brand} →</a>" if cfg.other_brand else "")
         + "</nav>\n"
         f"<h1>{cfg.brand} — suivi des prix nutrition sportive</h1>\n"
         f"<p class='sub'>Dernière mise à jour : {today_str} &nbsp;·&nbsp; "
@@ -1777,7 +1778,7 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
         "    {k:'taille',l:'Taille',w:'10%'},\n"
         "    {k:'prix',l:'Prix',w:'10%',num:true,d:2},\n"
         "    {k:'creaDose',l:'g/dose',w:'10%',num:true,fmt:'int'},\n"
-        "    {k:'coutKgCrea',l:'€/kg créatine',w:'15%',num:true,d:2,best:true},\n"
+        "    {k:'coutKgCrea',l:'€/kg de poudre',w:'15%',num:true,d:2,best:true},\n"
         "    {k:'pxkg',l:'€/kg',w:'10%',num:true,d:2},\n"
         "    {k:'date',l:'Date',w:'10%',num:true,fmt:'date'},\n"
         "  ],\n"
@@ -1808,11 +1809,11 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
         "const TREND_META = {\n"
         "  whey:     {key:'pxkgProt',   decs:2, unit:' €', title:'Évolution dans le temps (€/kg protéine)'},\n"
         "  omega3:   {key:'coutGOmega', decs:3, unit:' €', title:'Évolution dans le temps (€/g EPA+DHA)'},\n"
-        "  creatine: {key:'coutKgCrea', decs:2, unit:' €', title:'Évolution dans le temps (€/kg créatine)'},\n"
+        "  creatine: {key:'coutKgCrea', decs:2, unit:' €', title:'Évolution dans le temps (€/kg de poudre)'},\n"
         "  global:   {key:'prix',       decs:2, unit:' €', title:'Évolution dans le temps (prix nominal)'},\n"
         "};\n"
         "const COLORS = {'500g':'#378ADD','750g':'#1D9E75','2Kg':'#7F77DD','Unique':'#D85A30'};\n"
-        "const TREND_COLORS = ['#378ADD','#1D9E75','#E84040','#F5A623','#7F77DD','#00BCD4','#FF6B35','#8BC34A'];\n"
+        "const TREND_COLORS = ['#714cc7','#128461','#cf4d29','#F5A623','#7F77DD','#00BCD4','#FF6B35','#8BC34A'];\n"
         "const CAT_ORDER = ['Whey','Aliments enrichis','Autres'];\n"
         "// Catégories whey uniquement (Oméga-3 / Créatine ne doivent PAS apparaître\n"
         "// dans le filtre Catégorie qui n'est visible que sur le tab whey).\n"
@@ -1905,7 +1906,7 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
         "function shortName(p){return p.length>32?p.slice(0,30)+'…':p;}\n"
         "function getFilteredProducts(){return [...new Set(getFiltered().map(r=>r.produit))];}\n"
         "const RANK_TOP = 15;\n"
-        "const RANK_COLORS = {best:'#1D9E75', deal:'#FF6B35', base:'#378ADD', oos:'#C9CDD3'};\n"
+        "const RANK_COLORS = {best:'#1D9E75', deal:'#FF6B35', base:'#9074d6', oos:'#C9CDD3'};\n"
         "function rankData(key){\n"
         "  const rows=getFiltered().filter(r=>r[key]!=null).sort((a,b)=>a[key]-b[key]).slice(0,RANK_TOP);\n"
         "  const best=rows.find(r=>r.en_stock!==false); // la meilleure offre ACHETABLE\n"
@@ -2436,7 +2437,7 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
         "    if(bx) cards.push(cardHtml('Meilleur €/kg', fmt(bx.pxkg,2), `${bx.produit.slice(0,28)} — ${bx.taille}`));\n"
         "  } else if(currentTab==='creatine'){\n"
         "    const bc=bestOf(tabRows,'coutKgCrea'), bx=bestOf(tabRows,'pxkg');\n"
-        "    if(bc) cards.push(cardHtml('Meilleur €/kg créatine', fmt(bc.coutKgCrea,2), `${bc.produit.slice(0,28)} — ${bc.taille}`, true));\n"
+        "    if(bc) cards.push(cardHtml('Meilleur €/kg de poudre', fmt(bc.coutKgCrea,2), `${bc.produit.slice(0,28)} — ${bc.taille}`, true));\n"
         "    if(bx) cards.push(cardHtml('Meilleur €/kg', fmt(bx.pxkg,2), `${bx.produit.slice(0,28)} — ${bx.taille}`));\n"
         "  }\n"
         f"  cards.push(`<div class='card'><div class='card-label'>Mise à jour</div><div class='card-value' style='font-size:16px'>{today_str}</div></div>`);\n"
@@ -2693,7 +2694,7 @@ RECO_KIND = {
                  "unit_long": "prix du gramme d'EPA+DHA réellement présent"},
     "creatine": {"label": "Créatine", "accent": "#7c5cdb", "soft": "#efeafb",
                  "metric": "coutKgCrea", "unit": "/ kg", "d": 2, "icon": "⚡",
-                 "unit_long": "prix du kilo de créatine pure"},
+                 "unit_long": "prix du kilo de poudre de créatine"},
 }
 
 
@@ -2749,7 +2750,7 @@ def _reco_badges(it: dict) -> list:
         if it.get("tg"):
             out.append(["Forme TG", "blue"])
         if it.get("ifos"):
-            out.append(["IFOS certifié", "purple"])
+            out.append(["Mention IFOS", "purple"])
     elif t == "creatine":
         for ct in it.get("typeTags", []):
             out.append([CREATINE_TYPE_LABELS.get(ct, ct), "purple"])
@@ -2820,7 +2821,7 @@ def _recommendation_data(rows: list) -> list:
                 concentration = round((epa_v + dha_v) / cap_mg, 3)
 
         it = {
-            "produit": prod, "taille": size, "type": ptype, "url": url,
+            "produit": prod, "taille": size, "type": ptype, "url": url, "date": r["Date"],
             "prix": r.get("Prix (€)"),
             "pxkgProt": r.get("Prix/kg protéine (€)"),
             "cout30": r.get("Cout/30g protéine (€)") or r.get("Coût/30g protéine (€)"),
@@ -2960,7 +2961,7 @@ def generate_recommendations(rows=None, cfg: "SiteConfig" = HSN_CFG):
     items = _recommendation_data(rows)
     dates = sorted({str(r.get("Date", "")) for r in rows if r.get("Date")})
     n_days = len(dates)
-    today_str = date.today().strftime("%d/%m/%Y")
+    today_str = date.fromisoformat(dates[-1]).strftime("%d/%m/%Y") if dates else "—"
 
     def in_stock(it):
         return it.get("en_stock") is not False
@@ -2996,7 +2997,9 @@ def generate_recommendations(rows=None, cfg: "SiteConfig" = HSN_CFG):
 
     # JS du recommandeur (données + logique de filtrage/tri). Concaténation simple
     # (pas de f-string) car le code JS contient des accolades littérales.
-    reco_js = "const ITEMS = " + data_json + ";\n" + r"""
+    drawings = {"whey": theme.draw("soja-whey"), "omega3": theme.draw("omega-3"),
+                "creatine": theme.draw("creatine")}
+    reco_js = "const DRAW = " + json.dumps(drawings) + ";\nconst ITEMS = " + data_json + ";\n" + r"""
 const KIND = {
   whey:{label:'Whey & protéines',accent:'#2563eb',soft:'#e8f1fd',icon:'💪',unit:'/ kg de protéine',d:2},
   omega3:{label:'Oméga-3',accent:'#e8920a',soft:'#fdf3e0',icon:'🐟',unit:"/ g d'EPA+DHA",d:3},
@@ -3012,8 +3015,8 @@ function setC(k,v){crit[cat][k]=v;renderCrit();renderOut();}
 function togC(k){crit[cat][k]=!crit[cat][k];renderCrit();renderOut();}
 function renderCats(){
   document.getElementById('recoCats').innerHTML=Object.keys(KIND).map(c=>{
-    const k=KIND[c], a=c===cat, st=a?`background:${k.accent};`:'';
-    return `<button class='reco-cat ${a?'active':''}' style='${st}' onclick='setCat("${c}")'>${k.icon} ${k.label}</button>`;
+    const k=KIND[c], a=c===cat;
+    return `<button class='reco-cat ${a?'active':''}' aria-pressed="${a}" onclick='setCat("${c}")'>${DRAW[c]} ${c==='whey'?'Protéines':k.label}</button>`;
   }).join('');
 }
 function seg(key,opts){
@@ -3029,7 +3032,7 @@ function renderCrit(){
     h+=`<div class='crit-row'><span class='crit-lbl'>Préférence</span>`+toggle('se','Sans édulcorant')+`</div>`;
   } else if(cat==='omega3'){
     h+=`<div class='crit-row'><span class='crit-lbl'>Concentration EPA+DHA</span>`+seg('minConc',[[30,'≥ 30%'],[50,'≥ 50%'],[60,'≥ 60%']])+`</div>`;
-    h+=`<div class='crit-row'><span class='crit-lbl'>Qualité / pureté</span>`+toggle('ifos','IFOS certifié')+toggle('tg','Forme TG')+`</div>`;
+    h+=`<div class='crit-row'><span class='crit-lbl'>Qualité / pureté</span>`+toggle('ifos','Mention IFOS')+toggle('tg','Forme TG')+`</div>`;
   } else {
     h+=`<div class='crit-row'><span class='crit-lbl'>Type</span>`+seg('type',[['all','Tous'],['creapure','Creapure®'],['mono','Monohydrate']])+`</div>`;
   }
@@ -3097,10 +3100,10 @@ renderCats();renderCrit();renderOut();
          "Le <b>concentré</b> (70-80 % de protéines) offre le meilleur rapport qualité-prix pour la plupart des gens. L'<b>isolat</b> (≥ 90 %) est plus pur, pauvre en lactose et glucides — utile si tu digères mal le lactose ou surveilles tes macros."),
         ("🍃", "Édulcorants : une question de goût",
          "Sucralose et acésulfame-K sont considérés sûrs aux doses utilisées, mais certains préfèrent les éviter. Des versions <b>sans édulcorant</b> ou à la <b>stévia</b> existent — repère-les via les badges sur chaque produit."),
-        ("⚡", "Créatine : le monohydrate suffit",
-         "La créatine <b>monohydrate</b> est la forme la mieux étudiée et la moins chère. Inutile de payer plus pour des formes « avancées ». Le label <b>Creapure®</b> garantit une pureté élevée. 3 à 5 g/jour suffisent."),
-        ("🐟", "Oméga-3 : concentration + pureté",
-         "Vise une <b>concentration ≥ 50 %</b> d'EPA+DHA par capsule (pas juste « 1000 mg d'huile »). Et la certification <b>IFOS</b> garantit une oxydation (TOTOX) et des contaminants sous contrôle, lot par lot. Le recommandeur filtre sur ces deux critères."),
+        ("⚡", "Le prix du monohydrate",
+         "Creapure® est une marque de matière première. Vérifie aussi les analyses du produit fini. <a href='guide-creatine.html'>Lire le guide créatine →</a>"),
+        ("🐟", "La composition des capsules",
+         "Le filtre IFOS repère la mention sur la fiche. Vérifie le rapport du lot et compare les prix par gramme d’EPA et de DHA. <a href='guide-omega-3.html'>Utiliser le calculateur →</a>"),
         ("📅", "Mis à jour chaque jour",
          f"Les prix sont relevés automatiquement sur {cfg.site_domain} chaque matin. Le badge « prix en baisse » signale les produits passés sous leur moyenne récente — pratique pour saisir une promo."),
     ]
@@ -3115,9 +3118,9 @@ renderCats();renderCrit();renderOut();
     if cfg.other_brand:
         other_cta = (
             f"<a href='__OTHER_DASHBOARD_HREF__' style='margin-left:14px'>"
-            f"📊 Dashboard {cfg.other_brand} →</a>"
+            f"📊 Suivi {cfg.other_brand} →</a>"
         )
-        other_foot = f" &nbsp;·&nbsp; <a href='__OTHER_DASHBOARD_HREF__'>Dashboard {cfg.other_brand}</a>"
+        other_foot = f" &nbsp;·&nbsp; <a href='__OTHER_DASHBOARD_HREF__'>Suivi {cfg.other_brand}</a>"
 
     html = (
         "<!DOCTYPE html>\n<html lang='fr'>\n<head>\n<meta charset='UTF-8'>\n"
@@ -3128,16 +3131,13 @@ renderCats();renderCrit();renderOut();
             f"Les meilleures whey, oméga-3 et créatine de {cfg.brand} au meilleur rapport "
             "qualité-prix, mis à jour chaque jour.",
             cfg.reco_docs) +
-        "<link rel='preconnect' href='https://fonts.googleapis.com'>\n"
-        "<link rel='preconnect' href='https://fonts.gstatic.com' crossorigin>\n"
-        "<link href='https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap' rel='stylesheet'>\n"
-        f"<style>{RECO_CSS}</style>\n</head>\n<body>\n"
+        f"<style>{RECO_CSS}{theme.CSS}</style>\n</head>\n<body>\n"
+        f"{theme.NAV}"
         # Hero
         "<header class='hero'><div class='wrap'>"
         f"<span class='eyebrow'>Guide indépendant · {cfg.site_domain}</span>"
-        "<h1>Quelle protéine acheter,<br>au meilleur prix ?</h1>"
-        f"<p class='lead'>On compare pour toi les whey, oméga-3 et créatines de {cfg.brand} au vrai coût — "
-        "celui de la protéine et des actifs, pas juste le prix affiché. Mis à jour chaque jour.</p>"
+        f"{theme.ART}<h1>Ta sélection <em>{cfg.brand}</em></h1>"
+        "<p class='lead'>Choisis tes critères pour classer les formats disponibles selon leur coût réel.</p>"
         "<div class='stats'>"
         f"<div class='stat'><b>{n_products}</b><span>produits suivis</span></div>"
         f"<div class='stat'><b>{n_days}</b><span>jours d'historique</span></div>"
@@ -3145,9 +3145,7 @@ renderCats();renderCrit();renderOut();
         "</div></div></header>\n"
         # Recommandeur interactif
         "<section><div class='wrap'>"
-        "<div class='sec-head'><h2>🎯 Trouve ton produit idéal</h2>"
-        "<p>Choisis tes critères, on te sort le meilleur rapport qualité-prix qui correspond — "
-        "pas juste le moins cher.</p></div>"
+        "<div class='sec-head'><h2>Quel produit te convient ?</h2></div>"
         "<div class='reco'>"
         "<div class='reco-cats' id='recoCats'></div>"
         "<div class='reco-crit' id='recoCrit'></div>"
@@ -3157,7 +3155,7 @@ renderCats();renderCrit();renderOut();
         f"{deals_section}\n"
         # Education
         "<section><div class='wrap'>"
-        "<div class='sec-head'><h2>🎓 Comment bien choisir ?</h2>"
+        "<div class='sec-head'><h2>Comment bien choisir ?</h2>"
         "<p>L'essentiel pour ne pas se faire avoir, en 30 secondes.</p></div>"
         f"<div class='edu-grid'>{edu_html}</div>"
         "</div></section>\n"
@@ -3207,6 +3205,7 @@ TIE_PCT = 3
 # vérifiable uniquement (pays, positionnement, ce qui est publié sur les fiches) —
 # la page se veut un comparatif indépendant, pas une page de promotion.
 SITE_BLURBS = {
+    "Nutripure": "Trois fiches suivies dans leur format par défaut. La teneur en protéines est celle de la poudre vendue (N × 6,25).",
     "HSN": "Marchand espagnol qui fabrique ses propres gammes (Sport Series, Raw Series, "
            "Essential Series). Fiches produit détaillées : profil d'acides aminés complet, "
            "origine des matières premières, certifications (IFOS sur les oméga-3).",
@@ -3255,7 +3254,14 @@ def _site_snapshot(cfg: "SiteConfig") -> dict:
     rows = load_rows(cfg)
     items = [it for it in _recommendation_data(rows) if it.get("en_stock") is not False]
     dates = sorted({str(r.get("Date", "")) for r in rows if r.get("Date")})
+    recent = defaultdict(list)
+    if dates:
+        cutoff = (date.fromisoformat(dates[-1]) - timedelta(days=29)).isoformat()
+        for row in rows:
+            if row.get("Prix (€)") and str(row.get("Date") or "") >= cutoff:
+                recent[(row["URL"], row["Taille"])].append([row["Date"], row["Prix (€)"]])
     return {
+        "recent": recent,
         "cfg": cfg,
         "items": items,
         "n_produits": len({it["produit"] for it in items}),
@@ -3269,52 +3275,50 @@ def _best_of(items, kind: str):
     metric = RECO_KIND[kind]["metric"]
     pool = [
         it for it in items
-        if it["type"] == kind and it.get(metric) is not None
+        if it["type"] == kind and (it.get(metric) or 0) > 0
         and (kind != "whey" or it.get("categorie") == "Whey")
     ]
     return min(pool, key=lambda it: it[metric]) if pool else None
 
 
 def generate_comparatif(sites: list) -> None:
-    """Génère la page d'accueil : comparatif HSN vs MyProtein (vs autres sites).
-
-    `sites` = liste de SiteConfig. La page se construit deux fois (racine / docs)
-    car les liens vers les pages par site diffèrent selon la destination."""
+    """Compare les offres en stock par famille et par marchand."""
     snaps = [_site_snapshot(cfg) for cfg in sites]
     snaps = [s for s in snaps if s["items"]]
     if not snaps:
         print("Comparatif : aucun site avec des données, page non générée.")
         return
 
-    today_str = date.today().strftime("%d/%m/%Y")
     all_dates = sorted({d for s in snaps for d in s["dates"]})
+    today_str = date.fromisoformat(all_dates[-1]).strftime("%d/%m/%Y")
     tot_produits = sum(s["n_produits"] for s in snaps)
     tot_releves  = sum(s["n_releves"] for s in snaps)
 
-    # Match par catégorie : meilleure offre de chaque site, gagnant = coût réel mini
     matches = []
-    for kind, k in RECO_KIND.items():
+    tiers = {"superieure": "Native et isolat CFM", "basique": "Gamme classique",
+             "vegan": "Protéines végétales", "autre": "Autres protéines"}
+    families = [("whey", t) for t in tiers] + [("creatine", ""), ("omega3", "")]
+    for kind, tier in families:
+        k = RECO_KIND[kind]
         entries = []
-        for s in snaps:
-            best = _best_of(s["items"], kind)
+        for snap in snaps:
+            pool = [it for it in snap["items"] if not tier or it.get("wheyTier") == tier]
+            best = _best_of(pool, kind)
             if best:
-                entries.append({"site": s["cfg"], "it": best, "m": best[k["metric"]]})
+                entries.append({"site": snap["cfg"], "it": best, "m": best[k["metric"]]})
         if not entries:
             continue
         entries.sort(key=lambda e: e["m"])
         ecart = None
         if len(entries) > 1 and entries[0]["m"]:
             ecart = round((entries[-1]["m"] - entries[0]["m"]) / entries[0]["m"] * 100)
-        # `mixed` : les meilleures offres des sites ne sont pas de la même gamme
-        # (ex. isolat de soja vs whey concentrée) — l'écart chiffré n'est alors pas
-        # un écart de prix « à produit comparable ».
-        mixed = kind == "whey" and len({e["it"].get("wheyTier") for e in entries}) > 1
-        # `tie` : sous TIE_PCT, l'écart n'est pas un vrai avantage (observé : 25,49 €
-        # vs 25,50 € sur la créatine = 1 centime). Annoncer un « gagnant » là-dessus
-        # fausse complètement la lecture — on affiche une égalité.
-        tie = ecart is not None and ecart < TIE_PCT
-        matches.append({"kind": kind, "meta": k, "entries": entries,
-                        "ecart": ecart, "mixed": mixed, "tie": tie})
+        # Seuil appliqué avant arrondi, y compris si un troisième site est plus cher.
+        low = entries[0]["m"]
+        for entry in entries:
+            entry["near"] = entry["m"] < low * (1 + TIE_PCT / 100)
+        tie = len(entries) > 1 and entries[1]["near"]
+        matches.append({"kind": kind, "meta": k, "entries": entries, "tier": tier,
+                        "ecart": ecart, "tie": tie})
 
     def build() -> str:
         def reco_href(cfg):
@@ -3332,10 +3336,10 @@ def generate_comparatif(sites: list) -> None:
                 it, cfg_e = e["it"], e["site"]
                 multi = len(m["entries"]) > 1
                 win = rank == 0 and multi and not m["tie"]
-                if m["tie"]:
+                if m["tie"] and e["near"]:
                     badge = "<span class='vs-tie'>≈ Prix équivalent</span>" if multi else ""
                 elif win:
-                    badge = "<span class='vs-win'>🏆 Le moins cher</span>"
+                    badge = "<span class='vs-win'>Le moins cher</span>"
                 elif multi and m["entries"][0]["m"]:
                     badge = "<span class='vs-lose'>+{}%</span>".format(
                         round((e["m"] - m["entries"][0]["m"]) / m["entries"][0]["m"] * 100))
@@ -3348,94 +3352,46 @@ def generate_comparatif(sites: list) -> None:
                 cards += (
                     f"<div class='vs-card{' vs-card-win' if win else ''}'>"
                     f"<div class='vs-site'>{_esc(cfg_e.brand)}{badge}</div>"
-                    f"<div class='vs-metric' style='color:{k['accent']}'>"
+                    f"<div class='vs-metric'>"
                     f"{_reco_fmt_eur(e['m'], k['d'])}<small> {k['unit']}</small></div>"
                     f"<h4><a href='{_esc(it['url'])}' target='_blank' rel='noopener'>{_esc(it['produit'])}</a></h4>"
-                    f"<div class='vs-sub'>Format {_esc(it['taille'])} · {_reco_fmt_eur(it.get('prix'))}</div>"
+                    f"<div class='vs-sub'>{_esc(it['taille'])} · {_reco_fmt_eur(it.get('prix'))} le format</div>"
+                    f"<div class='vs-sub'>Relevé du {date.fromisoformat(it['date']).strftime('%d/%m/%Y')}</div>"
                     f"<div class='chips'>{chips_html}</div>"
                     f"<a class='vs-link' href='{reco_href(cfg_e)}'>Voir tout {_esc(cfg_e.brand)} →</a>"
                     "</div>"
                 )
-            # Honnêteté du match : sur la whey, le meilleur rapport d'un site peut
-            # être une protéine végétale (soja/pois, structurellement moins chère au
-            # kg de protéine) face à une whey laitière chez l'autre. L'écart brut
-            # serait alors trompeur — on le dit explicitement plutôt que de le taire.
-            mixed = m["mixed"]
-            ecart_line = ""
+            tier = m["tier"]
+            label = tiers.get(tier, k["label"])
+            note = ""
             if m["tie"]:
-                ecart_line = (
-                    "<div class='vs-ecart'>Les deux sites sont au même prix sur cette catégorie "
-                    f"(moins de {TIE_PCT} % d'écart) : le choix se fait sur autre chose que le prix.</div>"
-                )
-            elif m["ecart"]:
-                ecart_line = (
-                    "<div class='vs-ecart'>Écart entre le meilleur et le moins bon des sites comparés : "
-                    f"<b>{m['ecart']} %</b> sur la même métrique."
-                    + (" ⚠️ Attention, les deux gagnants ne sont pas de la même gamme "
-                       "(une protéine végétale coûte structurellement moins cher au kilo de protéine "
-                       "qu'une whey laitière) : compare à gamme égale sur la page du site."
-                       if mixed else "")
-                    + "</div>"
-                )
+                note = f"Les deux premières offres sont à moins de {TIE_PCT} % d’écart."
+            elif len(m["entries"]) == 1:
+                note = "Un seul marchand propose une offre comparable en stock."
             match_html += (
-                f"<div class='vs-block'><div class='vs-head'>"
-                f"<span class='kind' style='background:{k['soft']};color:{k['accent']}'>{k['icon']} {k['label']}</span>"
-                f"<span class='vs-crit'>Classé sur le <b>{k['unit_long']}</b></span></div>"
-                f"<div class='vs-grid'>{cards}</div>{ecart_line}</div>"
+                f"<div class='vs-block' data-kind='{kind}' data-tier='{tier}' data-label='{_esc(label)}'>"
+                f"<div class='vs-head'><span class='vs-crit'><b>{_esc(label)}</b> · Classement par {k['unit_long']}</span></div>"
+                f"<div class='vs-grid'>{cards}</div>"
+                + (f"<div class='vs-ecart'>{note}</div>" if note else "") + "</div>"
             )
 
-        # ── Ce que dit l'étude (constats calculés, pas de texte inventé)
-        # Constat n°1 : on ne présuppose pas le résultat. Les catégories où l'écart
-        # est dans le bruit (`tie`) ne comptent pour personne — sinon un centime
-        # d'écart sur la créatine suffisait à écrire « aucun site n'est le moins
-        # cher partout » alors que le même site est devant partout où l'écart est
-        # réel. Le texte s'adapte aux trois cas possibles.
-        decided = [m for m in matches if len(m["entries"]) > 1 and not m["tie"]]
-        wins = {}
-        for m in decided:
-            b = m["entries"][0]["site"].brand
-            wins[b] = wins.get(b, 0) + 1
-        n_tie = sum(1 for m in matches if m["tie"])
-        tie_txt = (f" Sur {n_tie} autre{'s' if n_tie > 1 else ''} catégorie"
-                   f"{'s' if n_tie > 1 else ''}, les prix sont équivalents "
-                   f"(moins de {TIE_PCT} % d'écart).") if n_tie else ""
-        if len(wins) == 1 and decided:
-            brand, n = next(iter(wins.items()))
-            head1 = f"{brand} est devant partout où l'écart est réel"
-            body1 = (f"Sur le dernier relevé, <b>{_esc(brand)}</b> offre le meilleur coût réel sur "
-                     f"{n} catégorie{'s' if n > 1 else ''} sur {len(matches)}.{tie_txt} "
-                     "Ça ne vaut que pour aujourd'hui : les prix sont relevés chaque matin et "
-                     "l'écart peut se resserrer d'un mois à l'autre.")
-        elif len(wins) > 1:
-            win_line = " · ".join(f"<b>{_esc(b)}</b> sur {n} catégorie{'s' if n > 1 else ''}"
-                                  for b, n in sorted(wins.items(), key=lambda x: -x[1]))
-            head1 = "Aucun site n'est le moins cher partout"
-            body1 = (f"Sur le dernier relevé : {win_line}.{tie_txt} Choisir « son » site une fois "
-                     "pour toutes coûte de l'argent — le bon réflexe est de comparer par catégorie.")
-        else:
-            head1 = "Des prix très proches d'un site à l'autre"
-            body1 = ("Sur le dernier relevé, aucun site ne se détache : les écarts restent sous "
-                     f"{TIE_PCT} %.{tie_txt} Le choix se joue alors sur la gamme et la transparence "
-                     "des fiches produit, pas sur le prix.")
-        # On ne met en avant que les écarts « à gamme comparable » : annoncer 241 %
-        # alors que l'écart vient d'un soja opposé à une whey serait malhonnête.
-        max_ecart = max((m["ecart"] or 0 for m in matches if not m["mixed"]), default=0)
+        compared = [m for m in matches if len(m["entries"]) > 1]
+        wins = defaultdict(int)
+        for match in compared:
+            if not match["tie"]:
+                wins[match["entries"][0]["site"].brand] += 1
+        max_ecart = max((m["ecart"] or 0 for m in compared), default=0)
         n_deals = sum(1 for s in snaps for it in s["items"] if it.get("isDeal"))
         findings = [
-            ("🏁", head1, body1),
-            ("📉", f"Jusqu'à {max_ecart} % d'écart sur un même besoin",
-             "À gamme et métrique comparables, l'écart entre le meilleur et le moins bon site du comparatif "
-             f"atteint {max_ecart} %. C'est bien plus que ce qu'un code promo fait gagner — "
-             "et ça change de mois en mois, donc aucun site n'est « le bon » définitivement."),
-            ("🏷️", "Le prix affiché est trompeur",
-             "Un pot « en promo » peut être plus cher au kg de protéine qu'un pot au prix plein : tout dépend du format "
-             "et du taux de protéines réel. On ne classe donc jamais sur le prix du pot."),
-            ("🔥", f"{n_deals} produit(s) actuellement sous leur moyenne",
-             "Les prix bougent en permanence. On garde l'historique de chaque référence depuis "
-             f"{len(all_dates)} jours pour repérer les vraies baisses des fausses promos."),
+            ("01", "En tête par famille", " · ".join(f"{brand} ({n})" for brand, n in wins.items())
+             if wins else "Aucun gagnant unique sur les familles comparées."),
+            ("02", f"{max_ecart} % d’écart maximal",
+             "Surcoût du marchand le plus cher par rapport au moins cher, parmi les meilleures offres de chaque gamme."),
+            ("03", f"{n_deals} formats en baisse",
+             "Leur coût au kilo de protéine est inférieur de plus de 5 % à leur moyenne historique."),
         ]
         findings_html = "".join(
-            f"<div class='edu-card'><div class='ico'>{i}</div><h4>{_esc(t)}</h4><p>{d}</p></div>"
+            f"<div class='edu-card'><div class='ico'>{i}</div><h4>{_esc(t)}</h4><p>{_esc(d)}</p></div>"
             for i, t, d in findings
         )
 
@@ -3445,7 +3401,7 @@ def generate_comparatif(sites: list) -> None:
             f"<div class='vs-sub'>{_esc(s['cfg'].site_domain)} · {s['n_produits']} produits suivis</div>"
             f"<p class='site-blurb'>{_esc(SITE_BLURBS.get(s['cfg'].name, ''))}</p>"
             f"<div class='site-links'><a class='cta sm' href='{reco_href(s['cfg'])}'>Recommandations</a>"
-            f"<a class='cta sm ghost' href='{dash_href(s['cfg'])}'>Dashboard &amp; graphiques</a></div></div>"
+            f"<a class='cta sm ghost' href='{dash_href(s['cfg'])}'>Historique des prix</a></div></div>"
             for s in snaps
         )
 
@@ -3459,42 +3415,28 @@ def generate_comparatif(sites: list) -> None:
                 "Comparatif indépendant et quotidien du coût réel de la whey, de la créatine et des "
                 "oméga-3 sur les principaux sites de nutrition sportive.",
                 COMPARATIF_DOCS) +
-            f"<style>{RECO_CSS}{COMPARATIF_CSS}</style>\n</head>\n<body>\n"
-            "<header class='hero'><div class='wrap'>"
-            f"<span class='eyebrow'>Comparatif indépendant · {_esc(brands)}</span>"
-            "<h1>Où acheter ses protéines<br>au meilleur prix ?</h1>"
-            "<p class='lead'>On relève chaque jour les prix des principaux sites de nutrition sportive et on les "
-            "compare au <b>vrai coût</b> : le kilo de protéine, le kilo de créatine, le gramme d'EPA+DHA — "
-            "pas le prix du pot.</p>"
-            "<div class='stats'>"
-            f"<div class='stat'><b>{len(snaps)}</b><span>sites comparés</span></div>"
-            f"<div class='stat'><b>{tot_produits}</b><span>produits suivis</span></div>"
-            f"<div class='stat'><b>{len(all_dates)}</b><span>jours d'historique</span></div>"
-            f"<div class='stat'><b>{tot_releves}</b><span>relevés de prix</span></div>"
-            "</div></div></header>\n"
-            "<section><div class='wrap'>"
-            "<div class='sec-head'><h2>⚔️ Le match du jour, catégorie par catégorie</h2>"
-            "<p>Pour chaque besoin, la meilleure offre de chaque site — à métrique identique.</p></div>"
-            f"{match_html}</div></section>\n"
-            "<section style='background:#fff;border-top:1px solid #e7ebf0;border-bottom:1px solid #e7ebf0'><div class='wrap'>"
-            "<div class='sec-head'><h2>📊 Ce que dit l'étude</h2>"
-            "<p>Les constats qui ressortent des relevés, pas des impressions.</p></div>"
-            f"<div class='edu-grid'>{findings_html}</div></div></section>\n"
-            "<section><div class='wrap'>"
-            "<div class='sec-head'><h2>🔍 Explorer site par site</h2>"
-            "<p>Chaque site a sa page : recommandeur interactif selon tes critères, et dashboard complet "
-            "avec l'historique des prix.</p></div>"
+            f"<style>{RECO_CSS}{COMPARATIF_CSS}{theme.CSS}</style></head><body>{theme.NAV}"
+            f"{theme.hero(today_str, len(snaps), tot_produits, len(all_dates), tot_releves)}"
+            f"{theme.compare(snaps, RECO_KIND, match_html)}"
+            f"{guides.teaser()}"
+            "<section style='background:white'><div class='wrap'><div class='sec-head'><h2>Les prix en chiffres</h2></div>"
+            f"<div class='edu-grid'>{findings_html}</div></div></section>"
+            "<section id='sites'><div class='wrap'><div class='sec-head'><h2>Explorer par marchand</h2></div>"
             f"<div class='site-grid'>{site_cards}</div></div></section>\n"
             "<section style='padding-top:0'><div class='wrap'>"
             "<div class='method'><h3>Méthodologie, en bref</h3>"
             "<p>Les prix sont relevés automatiquement chaque matin sur les pages produit publiques, format par "
             "format. Les whey sont classées au <b>€/kg de protéine</b> (prix ÷ protéines réellement contenues, "
-            "catégorie ≥ 70 % de protéines uniquement) ; les créatines au <b>€/kg de créatine</b> ; les oméga-3 au "
+            "catégorie ≥ 70 % de protéines uniquement) ; les créatines au <b>€/kg de poudre</b> ; les oméga-3 au "
             "<b>€/g d'EPA+DHA</b> réellement présent, et non au poids d'huile. Les produits en rupture ou retirés "
             "du catalogue sont exclus des recommandations. "
             "<a href='https://github.com/Aurel456/whey_price_tracker' target='_blank' rel='noopener'>Le code est ouvert</a> "
             "— tout est vérifiable et critiquable.</p></div>"
             "</div></section>\n"
+            "<section class='vp-data' id='data'><div class='wrap'><h2>Accéder aux données</h2>"
+            "<p>Consulte les offres et les classements en JSON ou télécharge tout l’historique pour tes analyses.</p>"
+            "<a href='api/v1/prices.json'>Offres · JSON</a>"
+            "<a download href='api/v1/history.sqlite'>Historique · SQLite ↓</a></div></section>"
             "<footer><div class='wrap'>"
             f"Dernière mise à jour : {today_str}"
             " &nbsp;·&nbsp; <a href='https://github.com/Aurel456/whey_price_tracker' target='_blank' rel='noopener'>Code source</a>"
@@ -3532,15 +3474,19 @@ def _url_key(url: str) -> str:
 
 def _price_stats(points: list, today: str) -> dict:
     """Stats de prix d'une taille. `points` = [(date ISO, prix)] triés par date."""
+    # Aujourd'hui compte pour un jour dans chaque fenêtre calendaire.
+    def first_day(days):
+        return (date.fromisoformat(today) - timedelta(days=days - 1)).isoformat()
+
     def window(days):
-        lim = (date.fromisoformat(today) - timedelta(days=days)).isoformat()
-        return [p for d, p in points if d >= lim]
+        start = first_day(days)
+        return [p for d, p in points if d >= start]
 
     last30, last90 = window(30), window(90)
     low_date, low = min(points, key=lambda dp: (dp[1], dp[0]))
     # Historique compressé : on ne garde que les jours où le prix change (+ le
     # dernier point), ça suffit pour tracer une courbe en escalier.
-    lim = (date.fromisoformat(today) - timedelta(days=API_PRICE_DAYS)).isoformat()
+    lim = first_day(API_PRICE_DAYS)
     steps = []
     for d, p in points:
         if d >= lim and (not steps or steps[-1][1] != p):
@@ -3623,8 +3569,12 @@ def generate_api(sites: list) -> Path:
     best, ranking = {}, {}
     for family in sorted({o[0] for o in offers}):
         pool = sorted((o for o in offers if o[0] == family), key=lambda o: o[1])
-        for i, (_, _, offer, _) in enumerate(pool, 1):
-            offer["rank"], offer["of"] = i, len(pool)
+        # Comme liveRank dans l'extension : 1 + nombre d'offres moins chères.
+        rank = 1
+        for i, (_, metric, offer, _) in enumerate(pool):
+            if i and metric != pool[i - 1][1]:
+                rank = i + 1
+            offer["rank"], offer["of"] = rank, len(pool)
         # Toutes les offres classées, pour recalculer un rang « en direct »
         # côté extension : [coût réel, clé produit, taille].
         ranking[family] = [[m, prod["key"], offer["size"]] for _, m, offer, prod in pool]

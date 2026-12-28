@@ -67,13 +67,16 @@
     return Boolean(ka && kb && Math.abs(ka - kb) / kb < 0.03);
   }
 
-  // Coût réel de la sélection : celui du relevé si le prix n'a pas bougé (le
-  // scraper arrondit le prix au kilo avant de diviser, recalculer donnerait un
-  // centime d'écart avec la ligne du tableau), sinon recalculé.
+  // À portions égales, deux arômes peuvent avoir des poids différents.
+  // Garder les arrondis du relevé seulement si la quantité reste la même.
   function selectionMetric(sel, tracked) {
     if (!sel) return null;
-    if (tracked && tracked.metric != null && Math.abs(sel.price - tracked.price) < 0.005) return tracked.metric;
-    return liveMetric(res.product, sel.size || tracked?.size, sel.price);
+    const quantity = res.product.type === 'omega3' ? sizeCaps : sizeKg;
+    const selected = quantity(sel.size);
+    const size = selected ? sel.size : tracked?.size;
+    if (tracked && tracked.metric != null && Math.abs(sel.price - tracked.price) < 0.005
+        && (!selected || selected === quantity(tracked.size))) return tracked.metric;
+    return liveMetric(res.product, size, sel.price);
   }
 
   // Coût réel recalculé — mêmes formules que _enrich_row côté Python.
@@ -343,7 +346,7 @@
     const top = res.best[0];
     if (!top || !res.metric) return '';
     const family = res.familyLabel ? ` en ${esc(res.familyLabel)}` : '';
-    if (top.key === res.product.key) {
+    if (top.key === res.product.key || (res.product.ranked && ownBest === top.metric)) {
       const of = res.product.sizes.find((s) => s.rank === 1)?.of;
       return `<section class="alt win"><div class="lbl">🏆 Meilleur rapport au coût réel</div>
         <div class="sub">Le moins cher${family}${of > 1 ? ` parmi ${of} offres suivies` : ''}, tous sites confondus.</div></section>`;
@@ -367,9 +370,9 @@
     if (!tracked) {
       note = 'Taille absente de nos relevés : coût calculé avec le prix affiché.';
     } else {
-      const diff = Math.round((sel.price / tracked.price - 1) * 100);
+      const diff = Math.round((sel.price - tracked.price) * 100);
       note = diff === 0 ? `Même prix qu'au relevé du ${frDate(tracked.date)}.`
-        : `Relevé du ${frDate(tracked.date)} : ${num(tracked.price)} €, soit ${Math.abs(diff)} % ${diff < 0 ? 'moins' : 'plus'} cher aujourd'hui.`;
+        : `Relevé du ${frDate(tracked.date)} : ${num(tracked.price)} €, soit ${num(Math.abs(diff) / 100)} € de ${diff < 0 ? 'moins' : 'plus'} aujourd'hui.`;
     }
     const rank = r ? `<div class="rankline${isTop(r) ? ' top' : ''}" title="Classement au coût réel, tous sites confondus">`
       + `${ordinal(r.rank)} moins cher sur ${r.of}${res.familyLabel ? ` ${esc(res.familyLabel)}` : ''}</div>` : '';

@@ -3,7 +3,7 @@ name: Tests
 on:
   push:
     branches: [main]
-    paths: ['**.py', 'tests/**', 'requirements*.txt', '.github/workflows/tests.yml']
+    paths: ['**.py', 'extension/**', 'tests/**', 'requirements*.txt', '.github/workflows/tests.yml']
   pull_request:
   workflow_dispatch:
 
@@ -20,6 +20,6 @@ jobs:
         with:
           python-version: '3.12'
           cache: 'pip'
-      # Pas de navigateur : les tests ne couvrent que le parsing et les calculs.
       - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -m playwright install --with-deps chromium
       - run: python -m pytest -q

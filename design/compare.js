@@ -1,0 +1,149 @@
+(() => {
+  const byId = id => document.getElementById(id);
+  const offers = JSON.parse(byId('catalogue').textContent);
+  const buttons = [...document.querySelectorAll('[data-category]')];
+  const tier = byId('tier'), vendor = byId('vendor'), find = byId('find-offer');
+  const dialog = byId('saved'), favoriteLink = document.querySelector('.vp-fav');
+  const units = {
+    whey: ['Par kg', 'Pour 30 g', 'de protéines', .03, 2],
+    creatine: ['Par kg', 'Pour 5 g', 'de poudre', .005, 2],
+    omega3: ['Par g', 'Pour 500 mg', 'd’EPA + DHA', .5, 3]
+  };
+  const clean = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  const euro = (n, d=2) => n.toLocaleString('fr-FR', {style:'currency', currency:'EUR',
+    minimumFractionDigits:d, maximumFractionDigits:d});
+  const day = iso => iso.split('-').reverse().join('/');
+  const id = o => o.url + '|' + o.size;
+  const key = 'vp.favoris.v1';
+  let saved = new Set(), persistent = true;
+  try { saved = new Set(JSON.parse(localStorage.getItem(key) || '[]')); }
+  catch { persistent = false; }
+  let kind, portion = false, limit = 5;
+  const heart = byId('heart-icon').innerHTML;
+  function saveButton(o) {
+    const active = saved.has(id(o));
+    return `<button class="like" data-save="${offers.indexOf(o)}" aria-pressed="${active}"
+      aria-label="${active ? 'Retirer des favoris' : 'Ajouter aux favoris'} · ${esc(o.name)} ${esc(o.size)}">${heart}</button>`;
+  }
+  function history(o) {
+    const points = o.history.slice().sort(([a],[b]) => a.localeCompare(b));
+    if (points.length < 2) return '<span class="new">Historique court</span>';
+    const values = points.map(p => p[1]), low = Math.min(...values), high = Math.max(...values);
+    const start = Date.parse(points[0][0]), duration = Date.parse(points.at(-1)[0]) - start;
+    const plot = points.map(([date,p],i) => {
+      const x = 2 + 96 * (Date.parse(date)-start)/(duration || 1);
+      const y = high===low ? 15 : 27 - 24 * (p-low)/(high-low);
+      return (i===0 ? 'M' : 'H') + x.toFixed(2) + (i===0?' ':'V') + y.toFixed(2);
+    }).join('');
+    return `<details class="trend"><summary aria-label="Historique du prix du format"><svg viewBox="0 0 100 30" aria-hidden="true">
+      <path d="${plot}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>30 j</summary>
+      <div>Prix du format sur 30 jours<br>Min. ${euro(low)} · Max. ${euro(high)}<br>${points.length} relevés</div></details>`;
+  }
+  function render() {
+    const [base, dose, label, factor, digits] = units[kind];
+    const query = clean(find.value.trim());
+    const filtered = offers.filter(o => o.kind === kind && (kind!=='whey' || tier.value===o.tier)
+      && (!vendor.value || vendor.value===o.brand) && clean([o.name,o.brand,o.size].join(' ')).includes(query))
+      .sort((a,b) => a.cost-b.cost || a.price-b.price);
+    byId('whole').textContent = base;
+    byId('portion').textContent = dose;
+    byId('whole').setAttribute('aria-pressed',!portion);
+    byId('portion').setAttribute('aria-pressed',portion);
+    const unit = (portion ? dose : base) + ' ' + label;
+    const rows = filtered.slice(0,limit).map((o,i) => `
+      <div class="offer">
+        <span class="place">${String(i+1).padStart(2,'0')}</span>
+        <div class="product"><b>${esc(o.brand)}</b><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.name)}</a>
+        <small>${esc(o.size)} · ${euro(o.price)} · ${day(o.date)}</small></div>
+        ${history(o)}
+        <div class="truecost"><strong>${euro(o.cost*(portion?factor:1), digits)}</strong><small>${unit}</small></div>
+        ${saveButton(o)}
+        <a class="shop" href="${esc(o.url)}" target="_blank" rel="noopener" aria-label="Voir chez ${esc(o.brand)}">Voir <span>→</span></a>
+      </div>`).join('');
+    byId('results').innerHTML = rows || '<p class="empty">Aucune offre pour ces filtres. <button id="clear">Réinitialiser</button></p>';
+    if (query) {
+      // Proposer les autres familles sans mélanger leurs classements.
+      for (const block of blocks) {
+        const {kind:group, tier:grade, label:groupLabel} = block.dataset;
+        if (group===kind && (kind!=='whey'||grade===tier.value)) continue;
+        if (!offers.some(o=>o.kind===group && (!grade || o.tier===grade)
+            && clean(o.name+' '+o.size).includes(query))) continue;
+        const jump = document.createElement('button');
+        jump.className='found';
+        jump.textContent='Voir aussi · '+groupLabel+' →';
+        jump.onclick = () => {
+          const term=find.value;
+          if (grade) tier.value=grade;
+          selectCategory(group);
+          find.value=term;
+          render();
+        };
+        byId('results').append(jump);
+      }
+    }
+    byId('amount').textContent = Math.min(limit,filtered.length)+' / '+filtered.length+' formats en stock';
+    byId('more').hidden = filtered.length <= 5;
+    byId('more').dataset.fold = limit>=filtered.length?'yes':'no';
+    byId('more').textContent = limit>=filtered.length?'Réduire ↑':'Voir plus ↓';
+    byId('basis').textContent = 'Tri par coût croissant, hors livraison. '+(portion?'Quantité de comparaison, sans recommandation de prise. ':'')+
+      (filtered.some(o=>o.history.length>1)?'Touche une courbe pour voir les prix du format.':'');
+    document.querySelectorAll('.vs-block').forEach(el => {
+      el.hidden = el.dataset.kind!==kind || (kind==='whey' && el.dataset.tier!==tier.value);
+    });
+  }
+  function selectCategory(next) {
+    kind = next;
+    for (const b of buttons) b.setAttribute('aria-pressed', b.dataset.category===kind);
+    tier.hidden = kind!=='whey';
+    find.value = ''; vendor.value = ''; limit=5;
+    render();
+  }
+  function favorites() {
+    const chosen = offers.filter(o=>saved.has(id(o)));
+    favoriteLink.querySelector('span').textContent = 'Mes favoris'+(chosen.length?' ('+chosen.length+')':'');
+    byId('save-info').textContent = persistent ? 'Enregistrés sur cet appareil. Seuls les formats en stock apparaissent ici.' : 'Disponibles pendant cette visite.';
+    byId('my-list').innerHTML = chosen.map(o=>`<div class="pick"><div><b>${esc(o.brand)}</b>
+      <a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.name)}</a>
+      <small>${esc(o.size)} · ${euro(o.price)} · ${day(o.date)}</small></div>${saveButton(o)}</div>`).join('')
+      || '<p class="empty">Touche le cœur à côté d’une offre pour la retrouver ici.</p>';
+  }
+  const blocks = [...document.querySelectorAll('.vs-block')];
+  for (const block of blocks) {
+    if (block.dataset.tier) tier.add(new Option(block.dataset.label, block.dataset.tier));
+  }
+  if ([...tier.options].some(o=>o.value==='basique')) tier.value='basique';
+  vendor.add(new Option('Tous les marchands',''));
+  for (const name of new Set(offers.map(o=>o.brand))) vendor.add(new Option(name,name));
+  for (const b of buttons) {
+    b.hidden = !blocks.some(x=>x.dataset.kind===b.dataset.category);
+    b.onclick = ()=>selectCategory(b.dataset.category);
+  }
+  tier.onchange = () => selectCategory('whey');
+  vendor.onchange = find.oninput = () => {limit=5;render();};
+  byId('whole').onclick = () => {portion=false;render();};
+  byId('portion').onclick = () => {portion=true;render();};
+  byId('more').onclick = e => {const fold=e.currentTarget.dataset.fold==='yes';
+    limit=fold?5:limit+10;render();
+    if(fold) byId('compare').scrollIntoView();};
+  document.addEventListener('click', e=>{
+    if (e.target.id==='clear') selectCategory(kind);
+    const btn = e.target.closest('[data-save]');
+    if (!btn) return;
+    const token = id(offers[btn.dataset.save]);
+    if (saved.has(token)) saved.delete(token); else saved.add(token);
+    try { localStorage.setItem(key,JSON.stringify([...saved])); }
+    catch {persistent=false;}
+    favorites();
+    const row = byId('results').querySelector('[data-save="'+btn.dataset.save+'"]');
+    if (row) row.setAttribute('aria-pressed',saved.has(token));
+    if (row) row.setAttribute('aria-label',(saved.has(token)?'Retirer des favoris':'Ajouter aux favoris')+' · '+offers[btn.dataset.save].name+' '+offers[btn.dataset.save].size);
+  });
+  favoriteLink.onclick = e=>{e.preventDefault();dialog.showModal();};
+  dialog.querySelector('button').onclick = ()=>dialog.close();
+  dialog.onclick = e=>{if(e.target===dialog)dialog.close();};
+  if(location.hash==='#favoris') dialog.showModal();
+  favorites();
+  selectCategory(blocks[0]?.dataset.kind || 'whey');
+})();

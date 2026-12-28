@@ -1,6 +1,6 @@
-# HSN Price Tracker
+# Vrai Prix — comparateur de nutrition sportive
 
-Relève chaque jour les prix de la nutrition sportive sur [HSNstore.fr](https://www.hsnstore.fr) et [MyProtein](https://fr.myprotein.com), calcule le **coût réel** (€/kg de protéine, €/g d'EPA+DHA, €/kg de créatine) et publie un site comparatif, des dashboards et une API utilisée par une extension navigateur. Couvre **whey & protéines**, **oméga-3** et **créatine**.
+Relève chaque jour les prix de la nutrition sportive sur [HSNstore.fr](https://www.hsnstore.fr), [MyProtein](https://fr.myprotein.com) et [Nutripure](https://www.nutripure.fr/fr/), calcule le **coût réel** (€/kg de protéine, €/g d'EPA+DHA, €/kg de créatine) et publie un site comparatif, des dashboards et une API utilisée par une extension navigateur. Couvre **whey & protéines**, **oméga-3** et **créatine**.
 
 - Site : [aurel456.github.io/whey_price_tracker](https://aurel456.github.io/whey_price_tracker/)
 - Repo : [github.com/Aurel456/whey_price_tracker](https://github.com/Aurel456/whey_price_tracker)
@@ -8,10 +8,15 @@ Relève chaque jour les prix de la nutrition sportive sur [HSNstore.fr](https://
 ```text
 GitHub Actions (9h UTC)
   hsn_tracker.py ─┐                       ┌─ docs/index.html          accueil comparatif
-                  ├─► data/*.csv ─► build.py ─┼─ docs/{hsn,myprotein}.html  recommandations
+                  ├─► data/*.csv ─► build.py ─┼─ docs/{hsn,myprotein,nutripure}.html  recommandations
+  nutripure_…py ──┤
   myprotein_…py ──┘   (versionné)          ├─ docs/*dashboard.html     dashboards
                                           └─ docs/api/v1/prices.json  ─► extension/
 ```
+
+## Guides illustrés
+
+Ouvre `docs/guides.html` après `python build.py`. Chaque fichier éditorial `guide_*.py` contient le corps de l’article et ses sources. Les illustrations SVG se trouvent dans `guide_art.py`. Le générateur `guides.py` calcule les comparaisons HSN à partir des journées communes avec prix et stock. Les encadrés de prix sont recalculés à chaque génération. Les chiffres de marché et les exemples historiques datés sont des repères éditoriaux à réviser avec leurs sources.
 
 ## Fonctionnement
 
@@ -26,7 +31,7 @@ GitHub Actions (9h UTC)
 3. Détecte le **type de produit** depuis l'URL (`whey` / `omega3` / `creatine`) et calcule des métriques de coût adaptées :
    - **Whey** : €/kg de protéine pure, €/30g protéine, €/3g leucine (seuil anabolique)
    - **Oméga-3** : €/g d'EPA+DHA combinés (basé sur capsules × mg/cap)
-   - **Créatine** : €/kg de créatine pure (≈ €/kg produit, monohydrate à ~99 %)
+   - **Créatine** : €/kg de poudre de créatine
 4. Classe les whey en **catégorie** selon leur taux de protéines : Whey (≥70%), Aliments enrichis (30–70%), Autres (<30%)
 5. Détecte automatiquement depuis le nom + ingrédients :
    - **Édulcorants** : sans édulcorant, stévia, sucralose, acésulfame-K, aspartame
@@ -46,6 +51,7 @@ python -m playwright install chromium
 
 python hsn_tracker.py         # relevé HSN       → data/hsn_*.csv
 python myprotein_tracker.py   # relevé MyProtein → data/myprotein_*.csv
+python nutripure_tracker.py   # trois formats par défaut, nécessite curl
 python build.py               # régénère tout docs/ depuis data/ (sans scraper)
 python build.py --health      # bilan du relevé du jour (exit 1 si anomalie)
 python build.py --excel       # exporte l'historique en .xlsx dans exports/
@@ -250,7 +256,15 @@ Un workflow [.github/workflows/track-prices.yml](.github/workflows/track-prices.
 
 Les pages HTML générées sont autonomes (Chart.js via CDN, données injectées, aucun backend). Sur GitHub Pages, **la page d'accueil est le comparatif multi-sites** ; les pages par site sont un cran plus loin, et les dashboards techniques encore après :
 
-- **`docs/index.html`** *(accueil)* — le **comparatif HSN vs MyProtein** : pour chaque catégorie (whey, oméga-3, créatine), la meilleure offre de chaque site face à face sur la même métrique de coût réel, l'écart chiffré entre sites, les constats de l'étude et la méthodologie. C'est la page à partager. Généré par `generate_comparatif()`, appelé en fin de `myprotein_tracker.py` (seul module qui connaît les deux sites).
+- **`docs/index.html`** compare les offres en stock par famille. Les protéines végétales, classiques et natives ou CFM ont des classements distincts. Un écart inférieur à 3 % entre les deux meilleures offres donne une égalité dans le comparatif.
+- **`docs/nutripure.html`** et **`docs/nutripure-dashboard.html`** couvrent les formats par défaut de trois références. Le script lit les fiches publiques PrestaShop avec curl. Pour la whey, il utilise la teneur sur matière humide (N × 6,25). Pour les oméga-3, il divise la dose journalière par le nombre de capsules. L’extension reste active sur les fiches HSN et MyProtein.
+- **`docs/api/v1/history.sqlite`** contient la table `prices` avec la colonne `site` et les colonnes des CSV de prix. Les CSV restent la source de référence. Le fichier est régénéré par `python build.py` et accompagne les offres de `docs/api/v1/prices.json`.
+
+```sql
+SELECT site, MAX(Date) AS dernier_releve, COUNT(*) AS observations
+FROM prices GROUP BY site;
+```
+
 - **`docs/hsn.html`** / **`docs/myprotein.html`** — la page par site avec le **recommandeur interactif** : le visiteur choisit ses critères (gamme whey *Vegan / Basique / Supérieure*, *sans édulcorant* ; oméga *concentration EPA+DHA ≥ X%* + *IFOS* + *forme TG* ; créatine *Creapure® / Monohydrate*) et obtient en direct le meilleur rapport qualité-prix qui correspond + des alternatives. Plus les bons plans du jour et un guide « comment bien choisir ».
 - **`docs/dashboard.html`** / **`docs/myprotein-dashboard.html`** — le dashboard technique complet (tableaux, filtres, graphiques), accessible via le bouton « Explorer toutes les données ».
 
@@ -258,9 +272,7 @@ Les pages HTML générées sont autonomes (Chart.js via CDN, données injectées
 
 `generate_dashboard()` (appelé à chaque scrape) régénère dashboard + reco du site ; `generate_comparatif()` régénère l'accueil. **Toutes les pages vivent dans `docs/`** — il n'y a plus de copie à la racine, les liens entre pages étant relatifs, ouvrir `docs/index.html` en local fonctionne tel quel.
 
-**Activation (déjà faite)** : repo GitHub → *Settings* → *Pages* → *Source* = `Deploy from a branch`, *Branch* = `main`, dossier = `/docs` → *Save*. Le site est en ligne à `https://aurel456.github.io/whey_price_tracker/` (tombe sur le comparatif).
-
-**Mise à jour** : le workflow quotidien commit `docs/index.html` en même temps que les prix → le site public se rafraîchit tout seul chaque jour. Pas de manip.
+Dans *Settings → Pages*, choisir **GitHub Actions**. Le workflow versionne les CSV et publie le contenu généré de `docs/` comme artefact Pages.
 
 **À savoir** :
 
@@ -274,3 +286,16 @@ Les pages HTML générées sont autonomes (Chart.js via CDN, données injectées
 - Sanity check : un produit whey doit avoir entre 5% et 95% de protéines (bornes larges pour ne détecter que les erreurs de parsing — la catégorisation Whey/Aliments enrichis/Autres est gérée séparément), sinon l'erreur est loggée dans `errors.log`
 - Logs détaillés des échecs dans `errors.log` (timestamp + URL + raison)
 - Blocage des ressources inutiles (images, polices, CSS) pour accélérer le scraping
+
+## Miroir Cloudflare Workers
+
+Le Worker statique `vrai-prix` publie uniquement `cloudflare-dist/`. Le compte Cloudflare sert à l’administration. Les visiteurs peuvent consulter les pages, les prix et le fichier SQLite librement. GitHub Actions conserve la collecte quotidienne et GitHub Pages continue à servir les extensions installées.
+
+```bash
+python build.py --cloudflare
+npx wrangler@4.177.0 deploy --dry-run
+```
+
+Avant la première publication, vérifier la disponibilité du nom `vrai-prix` dans Workers & Pages et le sous-domaine `atilago`. Si le nom change, adapter `wrangler.toml` et les métadonnées de partage dans `build.py`. Pour déployer manuellement avec un compte déjà authentifié, utiliser `npx wrangler@4.177.0 deploy`.
+
+Pour activer le déploiement quotidien sur la branche principale, configurer dans GitHub Actions la variable `CLOUDFLARE_ACCOUNT_ID`, le secret `CLOUDFLARE_API_TOKEN` limité au compte concerné avec le droit d’édition des scripts Workers, puis la variable `DEPLOY_VRAI_PRIX` à `true`. Sans cette activation, les étapes Cloudflare sont ignorées.

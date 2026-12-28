@@ -34,3 +34,7 @@ Thumbs.db
 _*.py
 _*.json
 _*.html
+
+# Cloudflare Workers Static Assets
+.wrangler/
+cloudflare-dist/

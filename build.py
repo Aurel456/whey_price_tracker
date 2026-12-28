@@ -7,6 +7,7 @@ docs/ entièrement depuis data/ — aucun scraping.
 
 Usage:
     python build.py            # toutes les pages + l'API JSON de l'extension
+    python build.py --cloudflare  # Worker statique dans cloudflare-dist/
     python build.py --health   # bilan des relevés du jour, exit 1 si anomalie
     python build.py --excel    # exporte l'historique de chaque site en .xlsx (exports/)
 """
@@ -14,10 +15,14 @@ Usage:
 import os
 import sys
 
+import guides
 import hsn_tracker as core
 import myprotein_tracker as mp
 
-SITES = [core.HSN_CFG, mp.MP_CFG]
+from nutripure_tracker import NP_CFG
+from history_export import export_history
+
+SITES = [core.HSN_CFG, mp.MP_CFG, NP_CFG]
 
 
 def build_site() -> None:
@@ -25,6 +30,8 @@ def build_site() -> None:
         core.generate_dashboard(cfg=cfg)   # écrit aussi la page reco du site
     core.generate_comparatif(SITES)
     core.generate_api(SITES)
+    export_history(SITES)
+    guides.generate(core)
 
 
 def health() -> int:
@@ -41,6 +48,17 @@ def health() -> int:
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
+    if "--cloudflare" in sys.argv:
+        core.DOCS_DIR = core.ROOT_DIR / "cloudflare-dist"
+        core.PAGES_URL = "https://vrai-prix.atilago.workers.dev/"
+        build_site()
+        (core.DOCS_DIR / "_headers").write_text(
+            "/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n"
+            "/api/v1/prices.json\n  Cache-Control: public, max-age=300\n"
+            '/api/v1/history.sqlite\n  Content-Disposition: attachment; filename="history.sqlite"\n',
+            encoding="utf-8",
+        )
+        sys.exit(0)
     if "--health" in sys.argv:
         sys.exit(health())
     if "--excel" in sys.argv:

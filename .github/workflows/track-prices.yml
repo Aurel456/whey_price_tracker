@@ -8,7 +8,7 @@ on:
   push:
     # Republie le site quand le code de génération change (sans re-scraper).
     branches: [main]
-    paths: ['hsn_tracker.py', 'myprotein_tracker.py', 'build.py', '.github/workflows/track-prices.yml']
+    paths: ['hsn_tracker.py', 'myprotein_tracker.py', 'build.py', 'nutripure_tracker.py', 'history_export.py', 'theme.py', 'design/**', 'guide*.py', 'wrangler.toml', '.github/workflows/track-prices.yml']
 
 permissions:
   contents: write  # commit de data/
@@ -56,10 +56,10 @@ jobs:
         if: github.event_name != 'push'
         run: python -m playwright install --with-deps chromium
 
-      - name: Run trackers (HSN + MyProtein en parallèle)
+      - name: Run trackers (HSN + MyProtein + Nutripure en parallèle)
         id: track
         if: github.event_name != 'push'
-        # Les deux scripts écrivent des fichiers disjoints (data/ et logs séparés)
+        # Les scripts écrivent des fichiers disjoints (data/ et logs séparés)
         # → aucune contention. On n'arrête PAS le job si un site échoue : l'autre
         # doit quand même être committé et le site publié. Les codes de sortie
         # sont remontés à la dernière étape, qui fait échouer le run (→ email).
@@ -98,14 +98,17 @@ jobs:
           }
           run_tracker hsn hsn_tracker.py & PID_HSN=$!
           run_tracker myprotein myprotein_tracker.py & PID_MP=$!
+          run_tracker nutripure nutripure_tracker.py & PID_NP=$!
           wait $PID_HSN; HSN=$?
           wait $PID_MP; MP=$?
-          echo "HSN exit=$HSN / MyProtein exit=$MP"
+          wait $PID_NP; NP=$?
+          echo "np=$NP" >> "$GITHUB_OUTPUT"
+          echo "Nutripure exit=$NP / HSN exit=$HSN / MyProtein exit=$MP"
           echo "hsn=$HSN" >> "$GITHUB_OUTPUT"
           echo "mp=$MP" >> "$GITHUB_OUTPUT"
 
       # Régénère tout docs/ (dashboards, recos, accueil, API) depuis data/, une
-      # fois les deux relevés écrits.
+      # fois les relevés écrits.
       - name: Build site
         run: python build.py
 
@@ -162,13 +165,27 @@ jobs:
         if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
+      # Le miroir est facultatif. GitHub Pages et l'extension restent autonomes.
+      - name: Build Cloudflare static assets
+        if: github.ref == 'refs/heads/main' && vars.DEPLOY_VRAI_PRIX == 'true'
+        run: python build.py --cloudflare
+
+      - name: Deploy vrai-prix to Cloudflare
+        if: github.ref == 'refs/heads/main' && vars.DEPLOY_VRAI_PRIX == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          wranglerVersion: '4.177.0'
+          command: deploy --config wrangler.toml
+
       - name: Health check
         if: always() && github.event_name != 'push'
         run: |
           HEALTH=0
           python build.py --health || HEALTH=$?
-          if [ "${{ steps.track.outputs.hsn }}" != "0" ] || [ "${{ steps.track.outputs.mp }}" != "0" ]; then
-            echo "::error::Un tracker a échoué (HSN=${{ steps.track.outputs.hsn }}, MyProtein=${{ steps.track.outputs.mp }})"
+          if [ "${{ steps.track.outputs.hsn }}" != "0" ] || [ "${{ steps.track.outputs.mp }}" != "0" ] || [ "${{ steps.track.outputs.np }}" != "0" ]; then
+            echo "::error::Un tracker a échoué (HSN=${{ steps.track.outputs.hsn }}, MyProtein=${{ steps.track.outputs.mp }}, Nutripure=${{ steps.track.outputs.np }})"
             exit 1
           fi
           if [ "$HEALTH" != "0" ]; then
