@@ -110,6 +110,7 @@ jobs:
       # Régénère tout docs/ (dashboards, recos, accueil, API) depuis data/, une
       # fois les relevés écrits.
       - name: Build site
+        id: site_build
         run: python build.py
 
       - name: Show errors log (if any)
@@ -144,6 +145,7 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: docs
+          name: github-pages-${{ github.run_attempt }}
 
       # Le déploiement Pages échoue parfois côté GitHub, sans rapport avec nos
       # données : « Deployment failed, try again later » (2026-11-25), « No
@@ -153,6 +155,8 @@ jobs:
         id: deploy
         continue-on-error: true
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
       - name: Wait before retrying deployment
         if: steps.deploy.outcome == 'failure'
@@ -164,14 +168,19 @@ jobs:
         id: deploy_retry
         if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
       # Le miroir est facultatif. GitHub Pages et l'extension restent autonomes.
       - name: Build Cloudflare static assets
-        if: github.ref == 'refs/heads/main' && vars.DEPLOY_VRAI_PRIX == 'true'
+        id: cloudflare_build
+        if: >-
+          ${{ !cancelled() && steps.site_build.outcome == 'success' &&
+          github.ref == 'refs/heads/main' && vars.DEPLOY_VRAI_PRIX == 'true' }}
         run: python build.py --cloudflare
 
       - name: Deploy vrai-prix to Cloudflare
-        if: github.ref == 'refs/heads/main' && vars.DEPLOY_VRAI_PRIX == 'true'
+        if: "${{ !cancelled() && steps.cloudflare_build.outcome == 'success' }}"
         uses: cloudflare/wrangler-action@v3
         with:
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
