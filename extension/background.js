@@ -21,7 +21,12 @@ const LLM_DEFAULTS = { url: 'https://api.groq.com/openai/v1', model: 'llama-3.3-
 function urlKey(url) {
   let u = (url || '').trim().toLowerCase().split('#')[0].split('?')[0];
   u = u.replace(/^https?:\/\//, '').replace(/^www\./, '');
-  return u.replace(/\/+$/, '');
+  u = u.replace(/\/+$/, '');
+  if (u.startsWith('nutrimuscle.com/products/')) {
+    const variant = url.toLowerCase().split('#')[0].match(/[?&]variant=(\d+)(?:&|$)/);
+    if (variant) return u + '?variant=' + variant[1];
+  }
+  return u;
 }
 
 async function getData() {

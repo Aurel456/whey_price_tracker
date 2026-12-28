@@ -212,3 +212,20 @@ def test_compare_three_merchants_by_tier(cfg, tmp_path, monkeypatch):
     assert "data-tier='vegan'" in html
     assert "data-tier='superieure'" in html
     assert "Un seul marchand" in html
+
+
+def test_omega_per_capsule(cfg, tmp_path, monkeypatch):
+    import sqlite3
+    from history_export import export_history
+    product = dict(name="Huile de poisson 1000mg", url=core.HSN_FISH_OIL,
+                   price=18, size="120 softgels")
+    n = {"nutrition": {"epa_mg_dose": 360, "dha_mg_dose": 240}}
+    assert core._enrich_row(product.copy(), n, "omega3")["cout_g_epa_dha"] == .5
+    assert core._omega_per_capsule("other", 360, 240) == (360, 240)
+    assert core._omega_per_capsule(core.HSN_FISH_OIL, 180, 120) == (180, 120)
+    core.append_rows([dict(product, **n["nutrition"], type_produit="omega3", cout_g_epa_dha=.25)], cfg)
+    assert core.load_rows(cfg)[0]["Coût/g EPA+DHA (€)"] == .5
+    monkeypatch.setattr(core, "DOCS_DIR", tmp_path)
+    with sqlite3.connect(export_history([cfg])) as db:
+        assert db.execute('SELECT "Coût/g EPA+DHA (€)" FROM prices').fetchone() == (.5,)
+    assert core._read_csv(cfg.prices_path)[0]["EPA (mg/dose)"] == "360"

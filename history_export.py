@@ -21,8 +21,8 @@ def export_history(sites):
         params = ",".join("?" for _ in range(len(columns) + 1))
         for site in sites:
             db.executemany(f"INSERT INTO prices VALUES ({params})", (
-                (site.slug, *(core._cast_cell(col, row.get(col)) for col in columns))
-                for row in core._read_csv(site.prices_path)
+                (site.slug, *(row[col] for col in columns))
+                for row in core.price_rows(site)
             ))
         db.execute("CREATE INDEX variant ON prices(site, URL, Taille, Date)")
         db.execute("CREATE INDEX daily ON prices(Date, site)")

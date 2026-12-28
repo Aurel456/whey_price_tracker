@@ -38,3 +38,30 @@ def test_creatine_stock_and_unexpected_formats():
         parse_product(page(16, "2 x 150G", ""), "creatine")
     with pytest.raises(ValueError):
         parse_product(page(13, "Sachet 750G", ""), "whey")
+
+
+def test_http_403_no_write(monkeypatch, tmp_path):
+    import nutripure_tracker as np
+    from subprocess import CompletedProcess
+    monkeypatch.setattr(np.core, "DATA_DIR", tmp_path)
+
+    def refuse(args, **kwargs):
+        return CompletedProcess(args, 0, stdout=b"Forbidden\n403")
+
+    monkeypatch.setattr(np.subprocess, "run", refuse)
+    assert np.main() == 3
+    assert not np.NP_CFG.prices_path.exists()
+
+
+@pytest.mark.parametrize("age,count,exit_code", [(0, 3, 0), (1, 3, 0), (2, 3, 1), (1, 2, 1)])
+def test_nutripure_freshness(monkeypatch, age, count, exit_code):
+    from datetime import date, timedelta
+    import build
+    monkeypatch.setenv("NP_EXIT", "3")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(build, "SITES", [build.NP_CFG])
+    day = (date.today() - timedelta(days=age)).isoformat()
+    rows = [{"Date": day, "URL": f"https://www.nutripure.fr/fr/{path}.html", "Prix (€)": 15}
+            for path in list(build.NP_PAGES.values())[:count]]
+    monkeypatch.setattr(build.core, "load_rows", lambda cfg: rows)
+    assert build.health() == exit_code

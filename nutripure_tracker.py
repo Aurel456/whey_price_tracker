@@ -76,9 +76,17 @@ def main():
     for kind, path in PAGES.items():
         if rows:
             time.sleep(1)
-        result = subprocess.run(["curl", "--fail", "--silent", "--show-error", "--max-time", "30",
-                                 f"https://www.nutripure.fr/fr/{path}.html"], check=True, stdout=subprocess.PIPE)
-        row = parse_product(result.stdout.decode("utf-8"), kind)
+        url = f"https://www.nutripure.fr/fr/{path}.html"
+        result = subprocess.run(
+            ["curl", "--silent", "--show-error", "--max-time", "30",
+             "--write-out", "\n%{http_code}", url], check=True, stdout=subprocess.PIPE)
+        body, _, status = result.stdout.rpartition(b"\n")
+        if status == b"403":
+            print(f"Nutripure refuse l’accès à {url} (HTTP 403). Aucun prix ajouté.")
+            return 3
+        if status != b"200":
+            raise RuntimeError(f"Nutripure HTTP {status.decode()} sur {url}")
+        row = parse_product(body.decode("utf-8"), kind)
         print(row["name"], row["size"], row["price"], "EUR")
         rows.append(row)
     # Écrire les trois fiches ensemble pour éviter un relevé partiel.
@@ -86,4 +94,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

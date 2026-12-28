@@ -322,14 +322,37 @@ def _load_products(cfg: "SiteConfig") -> dict:
     }
 
 
+HSN_FISH_OIL = "https://www.hsnstore.fr/marques/essential-series/omega-3-huile-de-poisson-1000mg"
+
+
+def _omega_per_capsule(url, epa, dha):
+    # Cette référence affiche les teneurs pour deux capsules.
+    if (url or "").rstrip("/") == HSN_FISH_OIL and (epa, dha) == (360, 240):
+        return 180, 120
+    return epa, dha
+
+
+def price_rows(cfg):
+    """Harmonise les unités sans réécrire les archives brutes."""
+    for rec in _read_csv(cfg.prices_path):
+        row = {h: _cast_cell(h, rec.get(h, "")) for h in PRICE_COLS}
+        epa, dha = row["EPA (mg/dose)"], row["DHA (mg/dose)"]
+        corrected = _omega_per_capsule(row["URL"], epa, dha)
+        if corrected != (epa, dha):
+            row["EPA (mg/dose)"], row["DHA (mg/dose)"] = corrected
+            caps = _parse_size_caps(row["Taille"])
+            price = row["Prix (€)"]
+            row["Coût/g EPA+DHA (€)"] = round(price / (caps * sum(corrected) / 1000), 3) if price and caps else None
+        yield row
+
+
 def load_rows(cfg: "SiteConfig" = HSN_CFG) -> list:
     """Tout l'historique d'un site, une dict par ligne keyée par HEADERS — même
     forme que l'ancienne lecture Excel. Les colonnes produit sont rejointes
     depuis le fichier produits par URL."""
     products = _load_products(cfg)
     rows = []
-    for rec in _read_csv(cfg.prices_path):
-        row = {h: _cast_cell(h, rec.get(h, "")) for h in PRICE_COLS}
+    for row in price_rows(cfg):
         row.update(products.get(row.get("URL") or "", dict.fromkeys(PRODUCT_COLS)))
         rows.append({h: row[h] for h in HEADERS})
     return rows
@@ -967,8 +990,10 @@ def _enrich_row(row: dict, nutri: dict, ptype: str = None) -> dict:
         # Les oméga vegan (algues) n'ont parfois que du DHA (pas d'EPA) → on calcule
         # quand même la métrique avec ce qui est présent pour ne pas les exclure.
         caps = _parse_size_caps(row.get("size", ""))
-        epa = n.get("epa_mg_dose") or 0
-        dha = n.get("dha_mg_dose") or 0
+        row["epa_mg_dose"], row["dha_mg_dose"] = _omega_per_capsule(
+            row.get("url"), n.get("epa_mg_dose"), n.get("dha_mg_dose"))
+        epa = row["epa_mg_dose"] or 0
+        dha = row["dha_mg_dose"] or 0
         if (epa or dha) and caps and price:
             total_g = caps * (epa + dha) / 1000.0
             if total_g > 0:
@@ -3205,6 +3230,9 @@ TIE_PCT = 3
 # vérifiable uniquement (pays, positionnement, ce qui est publié sur les fiches) —
 # la page se veut un comparatif indépendant, pas une page de promotion.
 SITE_BLURBS = {
+    "Nutrimuscle": "Whey Native et Isolate par parfum, avec la teneur pour 100 g de poudre. Créatine micronisée nature.",
+    "ESN": "Ultrapure Creatine nature. Les variantes aromatisées sont exclues.",
+    "Bulk": "Créatine monohydrate nature en poudre. Prix affichés sur la fiche française hors codes de réduction.",
     "Nutripure": "Trois fiches suivies dans leur format par défaut. La teneur en protéines est celle de la poudre vendue (N × 6,25).",
     "HSN": "Marchand espagnol qui fabrique ses propres gammes (Sport Series, Raw Series, "
            "Essential Series). Fiches produit détaillées : profil d'acides aminés complet, "
@@ -3469,7 +3497,13 @@ def _url_key(url: str) -> str:
     u = (url or "").strip().lower().split("#")[0].split("?")[0]
     u = re.sub(r"^https?://", "", u)
     u = re.sub(r"^www\.", "", u)
-    return u.rstrip("/")
+    u = u.rstrip("/")
+    # Chez Nutrimuscle le parfum, donc la teneur, dépend de la variante.
+    if u.startswith("nutrimuscle.com/products/"):
+        variant = re.search(r"[?&]variant=(\d+)(?:&|$)", url.lower().split("#")[0])
+        if variant:
+            return u + "?variant=" + variant[1]
+    return u
 
 
 def _price_stats(points: list, today: str) -> dict:

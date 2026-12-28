@@ -116,6 +116,7 @@ def compare(snaps, kinds, match_html):
                 continue
             offers.append(dict(kind=kind, brand=snap["cfg"].brand, tier=item["wheyTier"],
                                name=item["produit"], size=item["taille"], price=item["prix"],
+                               protein=item["prot"], epa=item["epa"], dha=item["dha"],
                                cost=metric, date=item["date"], url=item["url"],
                                history=snap["recent"].get((item["url"], item["taille"]), [])))
     data = json.dumps(offers, ensure_ascii=False).replace("<", r"\u003c")

@@ -12,17 +12,19 @@ Usage:
     python build.py --excel    # exporte l'historique de chaque site en .xlsx (exports/)
 """
 
+from datetime import date, timedelta
 import os
 import sys
 
 import guides
+import merchants_tracker
 import hsn_tracker as core
 import myprotein_tracker as mp
 
-from nutripure_tracker import NP_CFG
+from nutripure_tracker import NP_CFG, PAGES as NP_PAGES
 from history_export import export_history
 
-SITES = [core.HSN_CFG, mp.MP_CFG, NP_CFG]
+SITES = [core.HSN_CFG, mp.MP_CFG, NP_CFG, *merchants_tracker.PAGES]
 
 
 def build_site() -> None:
@@ -31,11 +33,24 @@ def build_site() -> None:
     core.generate_comparatif(SITES)
     core.generate_api(SITES)
     export_history(SITES)
-    guides.generate(core)
+    guides.generate(core, SITES)
 
 
 def health() -> int:
-    ok, lines = core.health_report(SITES)
+    refused = os.environ.get("NP_EXIT") == "3"
+    ok, lines = core.health_report([cfg for cfg in SITES if not refused or cfg != NP_CFG])
+    if refused:
+        today = date.today()
+        expected = {f"https://www.nutripure.fr/fr/{path}.html" for path in NP_PAGES.values()}
+        rows = core.load_rows(NP_CFG)
+        for day in (today, today - timedelta(days=1)):
+            urls = {r["URL"] for r in rows if r["Date"] == day.isoformat() and (r["Prix (€)"] or 0) > 0}
+            if expected <= urls:
+                lines.append(f"| Nutripure | — | — | ⚠️ HTTP 403, relevé complet du {day} conservé |")
+                break
+        else:
+            lines.append("| Nutripure | — | — | ❌ HTTP 403, aucun relevé complet aujourd’hui ou hier |")
+            ok = False
     report = "\n".join(["### Relevés du jour", "", *lines, ""])
     print(report)
     # Résumé affiché en tête du run dans l'onglet Actions.

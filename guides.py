@@ -79,7 +79,30 @@ def price_box(rows, soy):
             '<a href="dashboard.html">Explorer les relevés HSN →</a></figure>')
 
 
-def generate(core):
+def creatine_market(core, sites):
+    """Même jour et même poids, avec un lien par référence."""
+    offers = []
+    day = date.today().isoformat()
+    for site in sites:
+        for row in core.load_rows(site):
+            if (row["Date"] == day and row["Type produit"] == "creatine"
+                    and row["En stock"] and row["Prix (€)"] and core._parse_size_kg(row["Taille"]) == .5
+                    and (row["URL"] or "").startswith("https://")):
+                offers.append((row["Prix (€)"], site.brand, row["Produit"], row["URL"]))
+    if len({offer[1] for offer in offers}) < 2:
+        return ""
+    bars = "".join(
+        f'<div class="cost"><a href="{escape(url)}">{escape(brand)} · {escape(name)}</a>'
+        f'<strong>{format(price, ".2f").replace(".", ",")} €</strong></div>'
+        f'<div class="track"><div style="width:{price/max(offers)[0]*100:.2f}%"></div></div>'
+        for price, brand, name, url in sorted(offers)
+    )
+    return (f'<figure class="prices"><figcaption>Créatine · Prix des sachets et pots de 500 g · '
+            f'{date.today():%d/%m/%Y}</figcaption>{bars}<p>Formats en stock relevés le même jour, '
+            'hors livraison. Chaque lien mène à la fiche du marchand.</p></figure>')
+
+
+def generate(core, sites=()):
     out = core.DOCS_DIR
     out.mkdir(exist_ok=True, parents=True)
     rows = core.load_rows(core.HSN_CFG)
@@ -98,7 +121,8 @@ def generate(core):
     for key, (tag, title, lead, color, module) in GUIDES.items():
         body = module.BODY
         if "<!--PRICES-->" in body:
-            body = body.replace("<!--PRICES-->", price_box(rows, key == "soja-whey"))
+            market = creatine_market(core, sites) if key == "creatine" else ""
+            body = body.replace("<!--PRICES-->", price_box(rows, key == "soja-whey") + market)
         body = re.sub(r'\[(\d+)\]', r'<a class="ref" href="#source-\1">[\1]</a>', body)
         sources = ''.join(f'<li id="source-{i}"><a href="{escape(url)}">{escape(name)}</a></li>'
                           for i, (name, url) in enumerate(module.SOURCES, 1))

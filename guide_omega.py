@@ -9,6 +9,9 @@ La face avant indique le poids d’huile, le tableau donne sa composition. [1]</
 <p>Commence par chercher la mention « par capsule » ou « par portion ». Quand une portion
 contient trois capsules, 900 mg d’EPA et DHA par portion donnent 300 mg par capsule.
 Oublier cette division rend le produit trois fois plus avantageux sur le papier.</p>
+<p>Sur l’huile de poisson HSN 1 000 mg, une capsule apporte 180 mg d’EPA et 120 mg de DHA.
+Les 360 mg et 240 mg indiqués pour deux capsules donnent donc 300 mg au total par capsule.
+Compter 600 mg par capsule diviserait à tort le coût au gramme par deux. [4]</p>
 <h2>Combien paies-tu le gramme d’EPA et de DHA ?</h2>
 <p>Essaie avec ton flacon. Les valeurs de départ sont fictives. Utilise les deux quantités
 indiquées pour <strong>la même portion</strong>. Si l’étiquette ne précise pas une teneur,
@@ -61,4 +64,5 @@ SOURCES = [
     ("IFOS · Exemple de rapport d’analyse du lot GS21610104 (PDF)",
      "https://certifications.nutrasource.ca/files/IFOS%20Green%20Store%20Ultra%20Clean%20Omega-3%20-%20GS21610104.pdf"),
     ("Nutrasource · Registre des produits certifiés", "https://certifications.nutrasource.ca/certified-products"),
+    ("HSN · Huile de poisson 1 000 mg, composition par capsule", "https://www.hsnstore.fr/marques/essential-series/omega-3-huile-de-poisson-1000mg"),
 ]

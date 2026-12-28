@@ -41,10 +41,19 @@
       <path d="${plot}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>30 j</summary>
       <div>Prix du format sur 30 jours<br>Min. ${euro(low)} · Max. ${euro(high)}<br>${points.length} relevés</div></details>`;
   }
+  function composition(o) {
+    if (o.kind==='whey' && o.protein) return ' · '+o.protein.toLocaleString('fr-FR')+' g de protéines / 100 g';
+    if (o.kind==='omega3' && (o.epa || o.dha)) return ' · '+((o.epa||0)+(o.dha||0))+' mg EPA + DHA / capsule';
+    return '';
+  }
   function render() {
     const [base, dose, label, factor, digits] = units[kind];
     const query = clean(find.value.trim());
-    const filtered = offers.filter(o => o.kind === kind && (kind!=='whey' || tier.value===o.tier)
+    const eligible = o => o.kind===kind && (kind!=='whey' || !tier.value || tier.value===o.tier);
+    for (const opt of vendor.options) {
+      opt.hidden = !!opt.value && !offers.some(o => eligible(o) && o.brand===opt.value);
+    }
+    const filtered = offers.filter(o => eligible(o)
       && (!vendor.value || vendor.value===o.brand) && clean([o.name,o.brand,o.size].join(' ')).includes(query))
       .sort((a,b) => a.cost-b.cost || a.price-b.price);
     byId('whole').textContent = base;
@@ -56,7 +65,7 @@
       <div class="offer">
         <span class="place">${String(i+1).padStart(2,'0')}</span>
         <div class="product"><b>${esc(o.brand)}</b><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.name)}</a>
-        <small>${esc(o.size)} · ${euro(o.price)} · ${day(o.date)}</small></div>
+        <small>${esc(o.size)} · ${euro(o.price)} · ${day(o.date)}${composition(o)}</small></div>
         ${history(o)}
         <div class="truecost"><strong>${euro(o.cost*(portion?factor:1), digits)}</strong><small>${unit}</small></div>
         ${saveButton(o)}
@@ -67,7 +76,7 @@
       // Proposer les autres familles sans mélanger leurs classements.
       for (const block of blocks) {
         const {kind:group, tier:grade, label:groupLabel} = block.dataset;
-        if (group===kind && (kind!=='whey'||grade===tier.value)) continue;
+        if (group===kind && (kind!=='whey'||!tier.value||grade===tier.value)) continue;
         if (!offers.some(o=>o.kind===group && (!grade || o.tier===grade)
             && clean(o.name+' '+o.size).includes(query))) continue;
         const jump = document.createElement('button');
@@ -94,6 +103,7 @@
     });
   }
   function selectCategory(next) {
+    document.querySelector('.quick').hidden = next==='whey' && !tier.value;
     kind = next;
     for (const b of buttons) b.setAttribute('aria-pressed', b.dataset.category===kind);
     tier.hidden = kind!=='whey';
@@ -106,13 +116,14 @@
     byId('save-info').textContent = persistent ? 'Enregistrés sur cet appareil. Seuls les formats en stock apparaissent ici.' : 'Disponibles pendant cette visite.';
     byId('my-list').innerHTML = chosen.map(o=>`<div class="pick"><div><b>${esc(o.brand)}</b>
       <a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.name)}</a>
-      <small>${esc(o.size)} · ${euro(o.price)} · ${day(o.date)}</small></div>${saveButton(o)}</div>`).join('')
+      <small>${esc(o.size)} · ${euro(o.price)} · ${day(o.date)}${composition(o)}</small></div>${saveButton(o)}</div>`).join('')
       || '<p class="empty">Touche le cœur à côté d’une offre pour la retrouver ici.</p>';
   }
   const blocks = [...document.querySelectorAll('.vs-block')];
   for (const block of blocks) {
     if (block.dataset.tier) tier.add(new Option(block.dataset.label, block.dataset.tier));
   }
+  tier.add(new Option('Toutes les protéines',''));
   if ([...tier.options].some(o=>o.value==='basique')) tier.value='basique';
   vendor.add(new Option('Tous les marchands',''));
   for (const name of new Set(offers.map(o=>o.brand))) vendor.add(new Option(name,name));
