@@ -2989,7 +2989,7 @@ def generate_recommendations(rows=None, cfg: "SiteConfig" = HSN_CFG):
     today_str = date.fromisoformat(dates[-1]).strftime("%d/%m/%Y") if dates else "—"
 
     def in_stock(it):
-        return it.get("en_stock") is not False
+        return it.get("en_stock") is True and it.get("date") == dates[-1]
 
     # Données embarquées pour le recommandeur JS : items en stock, métrique de
     # classement présente. Les whey sont restreintes à la catégorie "Whey" (≥70 %)
@@ -3130,7 +3130,7 @@ renderCats();renderCrit();renderOut();
         ("🐟", "La composition des capsules",
          "Le filtre IFOS repère la mention sur la fiche. Vérifie le rapport du lot et compare les prix par gramme d’EPA et de DHA. <a href='guide-omega-3.html'>Utiliser le calculateur →</a>"),
         ("📅", "Mis à jour chaque jour",
-         f"Les prix sont relevés automatiquement sur {cfg.site_domain} chaque matin. Le badge « prix en baisse » signale les produits passés sous leur moyenne récente — pratique pour saisir une promo."),
+         f"Les prix sont relevés automatiquement sur {cfg.site_domain} chaque jour. Le badge « prix en baisse » signale les produits passés sous leur moyenne récente — pratique pour saisir une promo."),
     ]
     edu_html = "".join(
         f"<div class='edu-card'><div class='ico'>{ico}</div><h4>{title}</h4><p>{body}</p></div>"
@@ -3280,16 +3280,36 @@ COMPARATIF_CSS = """
 def _site_snapshot(cfg: "SiteConfig") -> dict:
     """Dernier état d'un site : items en stock + méta (nb produits, jours suivis)."""
     rows = load_rows(cfg)
-    items = [it for it in _recommendation_data(rows) if it.get("en_stock") is not False]
+    items = [it for it in _recommendation_data(rows) if it.get("en_stock") is True]
     dates = sorted({str(r.get("Date", "")) for r in rows if r.get("Date")})
     recent = defaultdict(list)
+    lows = defaultdict(dict)
+    metrics = {"whey": "Prix/kg protéine (€)", "creatine": "Coût/kg créatine (€)",
+               "omega3": "Coût/g EPA+DHA (€)"}
     if dates:
-        cutoff = (date.fromisoformat(dates[-1]) - timedelta(days=29)).isoformat()
+        last = date.fromisoformat(dates[-1])
         for row in rows:
-            if row.get("Prix (€)") and str(row.get("Date") or "") >= cutoff:
-                recent[(row["URL"], row["Taille"])].append([row["Date"], row["Prix (€)"]])
+            if not row["Date"] or row["En stock"] is not True or (row["Prix (€)"] or 0) <= 0:
+                continue
+            age = (last - date.fromisoformat(row["Date"])).days
+            key = row["URL"], row["Taille"], row["Produit"]
+            if age < 30:
+                recent[key].append([row["Date"], row["Prix (€)"]])
+            # Comparer la métrique calculée à la date du relevé, même si la recette a changé.
+            cost = row.get(metrics.get(row["Type produit"]))
+            if not cost or cost <= 0 or age >= 180:
+                continue
+            for window in (90, 180):
+                if age >= window:
+                    continue
+                prev = lows[key].get(window)
+                days = prev["days"] + 1 if prev else 1
+                if not prev or cost < prev["cost"] or (cost == prev["cost"] and row["Date"] >= prev["date"]):
+                    lows[key][window] = dict(cost=cost, date=row["Date"], price=row["Prix (€)"], days=days)
+                else:
+                    prev["days"] = days
     return {
-        "recent": recent,
+        "recent": recent, "lows": lows,
         "cfg": cfg,
         "items": items,
         "n_produits": len({it["produit"] for it in items}),
@@ -3312,13 +3332,18 @@ def _best_of(items, kind: str):
 def generate_comparatif(sites: list) -> None:
     """Compare les offres en stock par famille et par marchand."""
     snaps = [_site_snapshot(cfg) for cfg in sites]
-    snaps = [s for s in snaps if s["items"]]
+    snaps = [s for s in snaps if s["dates"]]
     if not snaps:
         print("Comparatif : aucun site avec des données, page non générée.")
         return
 
     all_dates = sorted({d for s in snaps for d in s["dates"]})
     today_str = date.fromisoformat(all_dates[-1]).strftime("%d/%m/%Y")
+    # Ne pas présenter un ancien stock ou un stock inconnu comme disponible.
+    for snap in snaps:
+        snap["items"] = [it for it in snap["items"]
+                         if it["date"] == all_dates[-1] and it["en_stock"] is True]
+        snap["n_produits"] = len({it["produit"] for it in snap["items"]})
     tot_produits = sum(s["n_produits"] for s in snaps)
     tot_releves  = sum(s["n_releves"] for s in snaps)
 
@@ -3426,7 +3451,7 @@ def generate_comparatif(sites: list) -> None:
         # ── Explorer par site
         site_cards = "".join(
             f"<div class='site-card'><h3>{_esc(s['cfg'].brand)}</h3>"
-            f"<div class='vs-sub'>{_esc(s['cfg'].site_domain)} · {s['n_produits']} produits suivis</div>"
+            f"<div class='vs-sub'>{_esc(s['cfg'].site_domain)} · {s['n_produits']} en stock au dernier relevé</div>"
             f"<p class='site-blurb'>{_esc(SITE_BLURBS.get(s['cfg'].name, ''))}</p>"
             f"<div class='site-links'><a class='cta sm' href='{reco_href(s['cfg'])}'>Recommandations</a>"
             f"<a class='cta sm ghost' href='{dash_href(s['cfg'])}'>Historique des prix</a></div></div>"
@@ -3445,7 +3470,7 @@ def generate_comparatif(sites: list) -> None:
                 COMPARATIF_DOCS) +
             f"<style>{RECO_CSS}{COMPARATIF_CSS}{theme.CSS}</style></head><body>{theme.NAV}"
             f"{theme.hero(today_str, len(snaps), tot_produits, len(all_dates), tot_releves)}"
-            f"{theme.compare(snaps, RECO_KIND, match_html)}"
+            f"{theme.compare(snaps, RECO_KIND, match_html, today_str)}"
             f"{guides.teaser()}"
             "<section style='background:white'><div class='wrap'><div class='sec-head'><h2>Les prix en chiffres</h2></div>"
             f"<div class='edu-grid'>{findings_html}</div></div></section>"
@@ -3453,7 +3478,7 @@ def generate_comparatif(sites: list) -> None:
             f"<div class='site-grid'>{site_cards}</div></div></section>\n"
             "<section style='padding-top:0'><div class='wrap'>"
             "<div class='method'><h3>Méthodologie, en bref</h3>"
-            "<p>Les prix sont relevés automatiquement chaque matin sur les pages produit publiques, format par "
+            "<p>Les prix sont relevés automatiquement chaque jour sur les pages produit publiques, format par "
             "format. Les whey sont classées au <b>€/kg de protéine</b> (prix ÷ protéines réellement contenues, "
             "catégorie ≥ 70 % de protéines uniquement) ; les créatines au <b>€/kg de poudre</b> ; les oméga-3 au "
             "<b>€/g d'EPA+DHA</b> réellement présent, et non au poids d'huile. Les produits en rupture ou retirés "
@@ -3498,8 +3523,8 @@ def _url_key(url: str) -> str:
     u = re.sub(r"^https?://", "", u)
     u = re.sub(r"^www\.", "", u)
     u = u.rstrip("/")
-    # Chez Nutrimuscle le parfum, donc la teneur, dépend de la variante.
-    if u.startswith("nutrimuscle.com/products/"):
+    # Sur ces boutiques le parfum, donc la teneur, dépend de la variante.
+    if u.startswith(("nutrimuscle.com/products/", "amnutrition.fr/products/", "raptornutrition.fr/products/")):
         variant = re.search(r"[?&]variant=(\d+)(?:&|$)", url.lower().split("#")[0])
         if variant:
             return u + "?variant=" + variant[1]
@@ -3586,7 +3611,7 @@ def generate_api(sites: list) -> Path:
             })
             offer = {
                 "size": it["taille"], "price": it["prix"], "metric": metric,
-                "inStock": it.get("en_stock") is not False, "date": pts[-1][0],
+                "inStock": it.get("en_stock") is True and it["date"] == today, "date": pts[-1][0],
                 "rank": None, "of": None, **_price_stats(pts, today),
                 # Temps fort promo en cours (sinon None) : l'extension recalcule
                 # l'écart avec le prix affiché, à partir de `ref`.

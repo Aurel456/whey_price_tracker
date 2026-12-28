@@ -2,13 +2,14 @@ name: Daily price tracking
 
 on:
   schedule:
-    # Tous les jours à 9h UTC (10h Paris hiver / 11h Paris été)
-    - cron: '0 9 * * *'
+    # KRC rouvre à midi, heure de Paris, y compris après un changement d’heure.
+    - cron: '3 12 * * *'
+      timezone: 'Europe/Paris'
   workflow_dispatch:  # déclenchement manuel depuis l'onglet Actions
   push:
     # Republie le site quand le code de génération change (sans re-scraper).
     branches: [main]
-    paths: ['hsn_tracker.py', 'myprotein_tracker.py', 'build.py', 'nutripure_tracker.py', 'merchants_tracker.py', 'history_export.py', 'theme.py', 'design/**', 'guide*.py', 'wrangler.toml', '.github/workflows/track-prices.yml']
+    paths: ['hsn_tracker.py', 'myprotein_tracker.py', 'build.py', 'nutripure_tracker.py', 'merchants_tracker.py', 'decathlon_tracker.py', 'krc_raptor.py', 'protealpes_am.py', 'history_export.py', 'theme.py', 'design/**', 'guide*.py', 'wrangler.toml', '.github/workflows/track-prices.yml']
 
 permissions:
   contents: write  # commit de data/
@@ -56,7 +57,7 @@ jobs:
         if: github.event_name != 'push'
         run: python -m playwright install --with-deps chromium
 
-      - name: Run trackers (six marchands)
+      - name: Run trackers (onze marchands)
         id: track
         if: github.event_name != 'push'
         # Les scripts écrivent des fichiers disjoints (data/ et logs séparés)
@@ -103,11 +104,18 @@ jobs:
           run_tracker hsn hsn_tracker.py & PID_HSN=$!
           run_tracker myprotein myprotein_tracker.py & PID_MP=$!
           run_tracker nutripure nutripure_tracker.py & PID_NP=$!
-          run_tracker merchants merchants_tracker.py & PID_MERCHANTS=$!
+          merchant_pids=()
+          for script in merchants_tracker decathlon_tracker krc_raptor protealpes_am; do
+            run_tracker "$script" "$script.py" &
+            merchant_pids+=("$!")
+          done
           wait $PID_HSN; HSN=$?
           wait $PID_MP; MP=$?
           wait $PID_NP; NP=$?
-          wait $PID_MERCHANTS; MERCHANTS=$?
+          MERCHANTS=0
+          for pid in "${merchant_pids[@]}"; do
+            wait "$pid" || MERCHANTS=1
+          done
           echo "merchants=$MERCHANTS" >> "$GITHUB_OUTPUT"
           echo "np=$NP" >> "$GITHUB_OUTPUT"
           echo "Nutripure exit=$NP / HSN exit=$HSN / MyProtein exit=$MP"
@@ -203,7 +211,7 @@ jobs:
           HEALTH=0
           python build.py --health || HEALTH=$?
           if [ "${{ steps.track.outputs.merchants }}" != "0" ] || [ "${{ steps.track.outputs.hsn }}" != "0" ] || [ "${{ steps.track.outputs.mp }}" != "0" ] || [[ "$NP_EXIT" != 0 && "$NP_EXIT" != 3 ]]; then
-            echo "::error::Un tracker a échoué (Nutrimuscle/ESN/Bulk=${{ steps.track.outputs.merchants }}, HSN=${{ steps.track.outputs.hsn }}, MyProtein=${{ steps.track.outputs.mp }}, Nutripure=${{ steps.track.outputs.np }})"
+            echo "::error::Un tracker a échoué (Autres marchands=${{ steps.track.outputs.merchants }}, HSN=${{ steps.track.outputs.hsn }}, MyProtein=${{ steps.track.outputs.mp }}, Nutripure=${{ steps.track.outputs.np }})"
             exit 1
           fi
           if [ "$HEALTH" != "0" ]; then

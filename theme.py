@@ -104,7 +104,7 @@ def hero(day, sites, products, days, observations):
     <span>{observations:,} relevés de prix</span></div></div>""".replace(f"{observations:,}", f"{observations:,}".replace(",", " "))
 
 
-def compare(snaps, kinds, match_html):
+def compare(snaps, kinds, match_html, today_str):
     offers = []
     for snap in snaps:
         for item in snap["items"]:
@@ -114,11 +114,21 @@ def compare(snaps, kinds, match_html):
             metric = item[kinds[kind]["metric"]]
             if not metric or metric <= 0 or not item["prix"] or not item["url"].startswith("https://"):
                 continue
+            key = item["url"], item["taille"], item["produit"]
             offers.append(dict(kind=kind, brand=snap["cfg"].brand, tier=item["wheyTier"],
                                name=item["produit"], size=item["taille"], price=item["prix"],
                                protein=item["prot"], epa=item["epa"], dha=item["dha"],
                                cost=metric, date=item["date"], url=item["url"],
-                               history=snap["recent"].get((item["url"], item["taille"]), [])))
+                               history=snap["recent"].get(key, []), lows=snap["lows"].get(key, {})))
+    krc_note = ""
+    if any(s["cfg"].slug == "krc" for s in snaps):
+        status = ("Commandes possibles au relevé." if any(o["brand"] == "KRC Nutrition" for o in offers)
+                  else "Aucun format confirmé disponible au relevé.")
+        krc_note = (f'<p class="fine krc-note"><b>KRC Nutrition · {status}</b> '
+                    'Vise 12 h à 13 h, heure de Paris. Les commandes rouvrent à midi et peuvent fermer '
+                    'avant 13 h si la capacité du jour est atteinte. '
+                    '<a href="https://www.krc-nutrition.com/" target="_blank" rel="noopener">Vérifier chez KRC ↗</a>'
+                    ' · <a href="krc-dashboard.html">Historique des prix</a></p>')
     data = json.dumps(offers, ensure_ascii=False).replace("<", r"\u003c")
     buttons = "".join(
         f'<button type="button" data-category="{key}" aria-pressed="false">{draw(art)}{name}'
@@ -130,13 +140,29 @@ def compare(snaps, kinds, match_html):
     <div class="compare-title"><h2>Le comparateur<span>.</span></h2>
     <label class="lookup"><svg viewBox="0 0 24 24" width="21" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     <input id="find-offer" type="search" aria-label="Rechercher dans la catégorie" placeholder="Rechercher un produit…"></label></div>
+    <p class="how">D’abord le prix du jour, puis les meilleurs prix observés sur 90 ou 180 jours. Seuls les formats signalés en stock au relevé du <b>{today_str}</b> entrent dans le classement.</p>
     <div class="switches">{buttons}</div>
     <div class="controls"><select id="tier" aria-label="Gamme de protéines"></select>
     <select id="vendor" aria-label="Marchand"></select>
     <div class="unit" role="group" aria-label="Coût affiché"><button id="whole"></button><button id="portion"></button></div></div>
-    <div id="results"></div><div class="after-list"><span id="amount" role="status"></span><button id="more">Voir plus</button></div>
-    <p class="fine" id="basis"></p>
+    <div class="stockbar"><div class="availability"><strong id="amount" role="status"></strong>
+    <progress id="progress" aria-label="Formats affichés" max="1" value="0"></progress></div>
+    <div class="period" role="group" aria-label="Classer par prix">
+    <button data-window="0" aria-pressed="true">Prix du jour</button>
+    <button data-window="90" aria-pressed="false">Min. 90 j</button>
+    <button data-window="180" aria-pressed="false">Min. 180 j</button></div></div>
+    <p id="period-note" class="fine"></p>
+    <div id="results"></div><div class="after-list"><button id="more">Voir plus</button></div>
+    <p class="fine" id="basis"></p>{krc_note}
     <details class="quick"><summary>Meilleur format par marchand</summary>{match_html}</details>
+    <aside id="picks"><h3>Le top protéines selon tes priorités</h3>
+    <div class="pick-grid"><article><span>01 · Budget</span><h4>Isolat de soja</h4>
+    <p>Un bon choix pour réduire le coût par portion. Le mélange peut être épais. Ajoute l’eau avant la poudre, puis ajuste la quantité.</p>
+    <div id="soy-pick"></div></article>
+    <article><span>02 · Texture et tolérance</span><h4>Isolat de whey native</h4>
+    <p>À essayer si tu préfères un shaker fluide. Un isolat est souvent pauvre en lactose. La mention « native » seule ne garantit ni la miscibilité ni une digestion facile.</p>
+    <div id="native-pick"></div></article></div>
+    <a href="guide-soja-whey.html">Soja ou whey, que dit la composition ? →</a></aside>
     <dialog id="saved"><div class="saved-top"><h2>Mes favoris</h2><button aria-label="Fermer">×</button></div>
     <p id="save-info"></p><div id="my-list"></div></dialog>
     <template id="heart-icon">{HEART}</template>

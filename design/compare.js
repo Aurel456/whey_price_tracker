@@ -20,6 +20,9 @@
   let saved = new Set(), persistent = true;
   try { saved = new Set(JSON.parse(localStorage.getItem(key) || '[]')); }
   catch { persistent = false; }
+  let period = 0;
+  const windows = [...document.querySelectorAll('[data-window]')];
+  const priceAt = o => period ? o.lows[period] : o;
   let kind, portion = false, limit = 5;
   const heart = byId('heart-icon').innerHTML;
   function saveButton(o) {
@@ -55,7 +58,16 @@
     }
     const filtered = offers.filter(o => eligible(o)
       && (!vendor.value || vendor.value===o.brand) && clean([o.name,o.brand,o.size].join(' ')).includes(query))
-      .sort((a,b) => a.cost-b.cost || a.price-b.price);
+      .filter(o=>priceAt(o))
+      .sort((a,b) => priceAt(a).cost-priceAt(b).cost || a.cost-b.cost || a.price-b.price);
+    for (const btn of windows) btn.setAttribute('aria-pressed', Number(btn.dataset.window)===period);
+    byId('period-note').textContent = period
+      ? 'Tri par minimum sur '+period+' jours, hors ruptures. Le nombre de relevés varie selon le format. Le minimum passé peut ne plus être disponible.'
+      : 'Tri par coût unitaire du jour. Le prix du format figure sous son nom.';
+    document.querySelector('.quick').hidden = !!period || (kind==='whey' && !tier.value);
+    const krcNote = document.querySelector('.krc-note');
+    if (krcNote) krcNote.hidden = kind==='omega3' || !!(vendor.value && vendor.value!=='KRC Nutrition');
+    byId('picks').hidden = kind!=='whey';
     byId('whole').textContent = base;
     byId('portion').textContent = dose;
     byId('whole').setAttribute('aria-pressed',!portion);
@@ -67,7 +79,8 @@
         <div class="product"><b>${esc(o.brand)}</b><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.name)}</a>
         <small>${esc(o.size)} · ${euro(o.price)} · ${day(o.date)}${composition(o)}</small></div>
         ${history(o)}
-        <div class="truecost"><strong>${euro(o.cost*(portion?factor:1), digits)}</strong><small>${unit}</small></div>
+        <div class="truecost"><strong>${euro(priceAt(o).cost*(portion?factor:1), digits)}</strong><small>${unit}</small>
+        ${period ? '<small class="low">Min. du '+day(priceAt(o).date)+' · '+priceAt(o).days+' relevé'+(priceAt(o).days>1?'s':'')+'</small><small>Jour · '+euro(o.cost*(portion?factor:1),digits)+'</small>' : ''}</div>
         ${saveButton(o)}
         <a class="shop" href="${esc(o.url)}" target="_blank" rel="noopener" aria-label="Voir chez ${esc(o.brand)}">Voir <span>→</span></a>
       </div>`).join('');
@@ -92,7 +105,9 @@
         byId('results').append(jump);
       }
     }
-    byId('amount').textContent = Math.min(limit,filtered.length)+' / '+filtered.length+' formats en stock';
+    byId('progress').max = filtered.length || 1;
+    byId('progress').value = Math.min(limit,filtered.length);
+    byId('amount').textContent = Math.min(limit,filtered.length)+' / '+filtered.length+(filtered.length===1?' format en stock':' formats en stock');
     byId('more').hidden = filtered.length <= 5;
     byId('more').dataset.fold = limit>=filtered.length?'yes':'no';
     byId('more').textContent = limit>=filtered.length?'Réduire ↑':'Voir plus ↓';
@@ -103,7 +118,7 @@
     });
   }
   function selectCategory(next) {
-    document.querySelector('.quick').hidden = next==='whey' && !tier.value;
+
     kind = next;
     for (const b of buttons) b.setAttribute('aria-pressed', b.dataset.category===kind);
     tier.hidden = kind!=='whey';
@@ -124,7 +139,20 @@
     if (block.dataset.tier) tier.add(new Option(block.dataset.label, block.dataset.tier));
   }
   tier.add(new Option('Toutes les protéines',''));
-  if ([...tier.options].some(o=>o.value==='basique')) tier.value='basique';
+  tier.value='';
+  for (const btn of windows) btn.onclick = () => {
+    period = Number(btn.dataset.window);
+    limit = 5;
+    render();
+  };
+  function pick(id, matches) {
+    const best = offers.filter(o=>o.kind==='whey' && matches(clean(o.name))).sort((a,b)=>a.cost-b.cost)[0];
+    byId(id).innerHTML = best
+      ? '<a href="'+esc(best.url)+'" target="_blank" rel="noopener">'+esc(best.brand)+' · '+esc(best.name)+' · '+esc(best.size)+' ↗</a><strong>'+euro(best.cost*.03)+' / 30 g de protéines</strong><small>Meilleur coût du jour pour ce type · '+day(best.date)+'</small>'
+      : 'Aucun format correspondant en stock au dernier relevé.';
+  }
+  pick('soy-pick', name=>name.includes('soja') && name.includes('isolat'));
+  pick('native-pick', name=>name.includes('nativ') && name.includes('isolat') && name.includes('whey'));
   vendor.add(new Option('Tous les marchands',''));
   for (const name of new Set(offers.map(o=>o.brand))) vendor.add(new Option(name,name));
   for (const b of buttons) {

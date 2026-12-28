@@ -22,7 +22,7 @@ function urlKey(url) {
   let u = (url || '').trim().toLowerCase().split('#')[0].split('?')[0];
   u = u.replace(/^https?:\/\//, '').replace(/^www\./, '');
   u = u.replace(/\/+$/, '');
-  if (u.startsWith('nutrimuscle.com/products/')) {
+  if (u.startsWith('nutrimuscle.com/products/') || u.startsWith('amnutrition.fr/products/') || u.startsWith('raptornutrition.fr/products/')) {
     const variant = url.toLowerCase().split('#')[0].match(/[?&]variant=(\d+)(?:&|$)/);
     if (variant) return u + '?variant=' + variant[1];
   }

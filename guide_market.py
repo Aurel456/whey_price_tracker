@@ -24,6 +24,17 @@ au grand. Le montant moyen par boîte augmente même si le prix de chaque format
 reste stable. Pour savoir si <em>ton</em> produit a augmenté, suis la même
 référence au même poids.</p>
 
+<h2>Vente directe ou fabrication française, que paie-t-on ?</h2>
+<p><strong>KRC Nutrition</strong> explique vouloir maintenir des prix compétitifs en vendant directement
+aux consommateurs. L’entreprise alsacienne dit fabriquer ou conditionner en France la majorité de ses
+compléments. Le conditionnement en France ne précise pas à lui seul l’origine du lait. [5]</p>
+<p><strong>Raptor Nutrition</strong> revendique pour sa whey un lait entièrement français et une fabrication
+des poudres dans les Hauts-de-France. La marque indique que ses fabricants sont certifiés ISO 22000.
+Cette norme porte sur la gestion de la sécurité alimentaire. Pour connaître la teneur en métaux lourds
+du pot, il faut encore consulter <a href="guide-analyses.html">les résultats du lot</a>. [6]</p>
+<p>Pour comparer ces démarches, regarde le coût de 30 g de protéines, l’origine déclarée et les analyses
+disponibles. Un prix bas comme un prix élevé ne suffisent pas à établir la pureté d’une poudre.</p>
+
 <h2>Europe · Du chiffre d’affaires aux usages</h2>
 <p>Le cabinet Grand View Research estime le marché européen à
 <strong>49,4 milliards de dollars en 2025</strong>. Dans son classement par ingrédient,
@@ -65,4 +76,6 @@ SOURCES = [
      "https://foodsupplementseurope.org/wp-content/uploads/2022/07/FSE-Consumer_Survey-Ipsos-2022.pdf#page=3"),
     ("Grand View Research · Estimation mondiale, année de référence 2025",
      "https://www.grandviewresearch.com/industry-analysis/dietary-supplements-market-report"),
+    ("KRC Nutrition · Vente directe et fabrication", "https://www.krc-nutrition.com/content/4-a-propos-"),
+    ("Raptor Nutrition · Engagements qualité et origine du lait", "https://raptornutrition.fr/pages/engagements-qualite"),
 ]

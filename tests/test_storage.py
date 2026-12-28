@@ -229,3 +229,20 @@ def test_omega_per_capsule(cfg, tmp_path, monkeypatch):
     with sqlite3.connect(export_history([cfg])) as db:
         assert db.execute('SELECT "Coût/g EPA+DHA (€)" FROM prices').fetchone() == (.5,)
     assert core._read_csv(cfg.prices_path)[0]["EPA (mg/dose)"] == "360"
+
+
+def test_stock_windows_exclude_unavailable_and_old_prices(cfg, monkeypatch):
+    core.append_rows([_scraped()], cfg)
+    row = core.load_rows(cfg)[0]
+    rows = []
+    for age, cost, stock in [(180, 1, True), (179, 2, True), (90, 3, True),
+                             (89, 4, True), (28, 1, False), (1, 1, None), (0, 5, True)]:
+        day = (date.today() - timedelta(days=age)).isoformat()
+        rows.append({**row, "Date": day, "En stock": stock, "Prix/kg protéine (€)": cost})
+    monkeypatch.setattr(core, "load_rows", lambda cfg: rows)
+    snapshot = core._site_snapshot(cfg)
+    key = row["URL"], row["Taille"], row["Produit"]
+    lows = snapshot["lows"][key]
+    assert (lows[90]["cost"], lows[90]["days"]) == (4, 2)
+    assert (lows[180]["cost"], lows[180]["days"]) == (2, 4)
+    assert len(snapshot["recent"][key]) == 1

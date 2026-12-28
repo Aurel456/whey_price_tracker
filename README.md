@@ -1,12 +1,12 @@
 # Vrai Prix — comparateur de nutrition sportive
 
-Relève chaque jour les prix de la nutrition sportive sur [HSNstore.fr](https://www.hsnstore.fr), [MyProtein](https://fr.myprotein.com) et [Nutripure](https://www.nutripure.fr/fr/), calcule le **coût réel** (€/kg de protéine, €/g d'EPA+DHA, €/kg de créatine) et publie un site comparatif, des dashboards et une API utilisée par une extension navigateur. Couvre **whey & protéines**, **oméga-3** et **créatine**.
+Relève chaque jour les prix de la nutrition sportive sur [HSNstore.fr](https://www.hsnstore.fr), [MyProtein](https://fr.myprotein.com), Nutripure, Nutrimuscle, ESN, Bulk, Decathlon, KRC Nutrition, Raptor Nutrition, Protéalpes et AM Nutrition, calcule le **coût réel** (€/kg de protéine, €/g d'EPA+DHA, €/kg de créatine) et publie un site comparatif, des dashboards et une API utilisée par une extension navigateur. Couvre **whey & protéines**, **oméga-3** et **créatine**.
 
 - Site : [aurel456.github.io/whey_price_tracker](https://aurel456.github.io/whey_price_tracker/)
 - Repo : [github.com/Aurel456/whey_price_tracker](https://github.com/Aurel456/whey_price_tracker)
 
 ```text
-GitHub Actions (9h UTC)
+GitHub Actions (12 h 03 (heure de Paris))
   hsn_tracker.py ─┐                       ┌─ docs/index.html          accueil comparatif
                   ├─► data/*.csv ─► build.py ─┼─ docs/{hsn,myprotein,nutripure}.html  recommandations
   nutripure_…py ──┤
@@ -80,9 +80,11 @@ Seul `data/` est versionné : chaque relevé ajoute quelques Ko de lignes CSV, d
 
 ## Automatisation (GitHub Actions)
 
-`.github/workflows/track-prices.yml`, tous les jours à 9h UTC :
+KRC rouvre les commandes à midi et les suspend lorsque la capacité quotidienne est atteinte. Le lancement est prévu peu après midi, avec ajustement automatique à l’heure d’été et d’hiver. GitHub peut retarder le démarrage. Un relevé en mode catalogue conserve les prix dans l’historique et exclut ces offres du classement.
 
-1. lance les deux trackers en parallèle ;
+`.github/workflows/track-prices.yml`, tous les jours à 12 h 03 (heure de Paris) :
+
+1. lance les trackers en parallèle ;
 2. `python build.py` reconstruit `docs/` ;
 3. committe `data/` ;
 4. publie `docs/` sur GitHub Pages (source « GitHub Actions » dans Settings → Pages) ;
@@ -204,7 +206,7 @@ Particularités :
   oméga : par **nb de gélules** (cf. AGENTS.md pour le pourquoi).
 - MyProtein **ne publie pas de profil d'acides aminés** → la colonne €/3g leucine
   reste vide (les métriques €/kg protéine et €/30g protéine fonctionnent).
-- Le workflow GitHub Actions lance les deux trackers en parallèle puis
+- Le workflow GitHub Actions lance les trackers en parallèle puis
   `build.py`, qui régénère l'accueil (comparatif multi-sites) et l'API. C'est le
   seul module qui connaît tous les `SiteConfig`, donc après un tracker lancé
   seul en local, il faut relancer `python build.py` pour mettre l'accueil à jour.
@@ -242,7 +244,7 @@ L'alias est local au repo (déjà installé sur ta machine). À refaire après u
 
 ## Automatisation cloud (GitHub Actions)
 
-Un workflow [.github/workflows/track-prices.yml](.github/workflows/track-prices.yml) tourne tous les jours à 9h UTC sur les serveurs GitHub. Il :
+Un workflow [.github/workflows/track-prices.yml](.github/workflows/track-prices.yml) tourne tous les jours à 12 h 03 (heure de Paris) sur les serveurs GitHub. Il :
 
 1. Installe Python + Playwright Chromium (avec cache pour aller plus vite)
 2. Lance `hsn_tracker.py`

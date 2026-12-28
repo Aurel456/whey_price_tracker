@@ -34,6 +34,14 @@ def test_compare_mobile_and_favorites(tmp_path, monkeypatch):
             page.route(f"https://localhost/{file}", lambda route:
                        route.fulfill(path=tmp_path / route.request.url.split("/")[-1]))
         page.goto("https://localhost/index.html")
+        assert page.inner_text("#amount") == "2 / 2 formats en stock"
+        assert page.input_value("#tier") == ""
+        for window in (90, 180):
+            page.click(f'[data-window="{window}"]')
+            assert "1 relevé" in page.locator(".low").first.inner_text()
+        assert page.evaluate("document.documentElement.scrollWidth") <= 320
+        page.click('[data-window="0"]')
+        page.select_option("#tier", "basique")
         page.fill("#find-offer", "soja")
         page.click(".found")
         page.click("#portion")

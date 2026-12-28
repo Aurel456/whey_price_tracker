@@ -18,6 +18,9 @@ import sys
 
 import guides
 import merchants_tracker
+import decathlon_tracker
+import krc_raptor
+import protealpes_am
 import hsn_tracker as core
 import myprotein_tracker as mp
 
@@ -25,6 +28,9 @@ from nutripure_tracker import NP_CFG, PAGES as NP_PAGES
 from history_export import export_history
 
 SITES = [core.HSN_CFG, mp.MP_CFG, NP_CFG, *merchants_tracker.PAGES]
+for tracker in (decathlon_tracker, krc_raptor, protealpes_am):
+    SITES.extend(tracker.SITES)
+    core.SITE_BLURBS.update(tracker.BLURBS)
 
 
 def build_site() -> None:
