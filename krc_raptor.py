@@ -20,8 +20,7 @@ SITES = [KRC, RAPTOR]
 # https://raptornutrition.fr/pages/engagements-qualite
 BLURBS = {
     KRC.brand: "KRC mise sur la vente directe et la fabrication ou le conditionnement en Alsace "
-               "pour proposer des tarifs compétitifs. Les commandes rouvrent à midi, heure de Paris, et ferment dès que la capacité du jour est atteinte. Les prix restent "
-               "dans l’historique et sortent du classement.",
+               "pour proposer des tarifs compétitifs. Les commandes rouvrent à midi, heure de Paris, et ferment dès que la capacité du jour est atteinte. Les formats disponibles restent classés avec la mention « Vente limitée ».",
     RAPTOR.brand: "Raptor revendique une fabrication française et du lait 100 % français pour "
                   "sa whey. Les teneurs sont relevées par parfum sur la fiche du produit.",
 }
@@ -66,10 +65,14 @@ def parse_krc(source, slug):
     if not weight:
         raise ValueError("Poids KRC absent")
     # Même avec « available », le mode catalogue interdit de commander.
-    stock = bool(re.search(r'"is_catalog"\s*:\s*false', source)
-                 and not re.search(r'ukooOrderLimitCatalogModeAtLoad\s*=\s*true', source)
-                 and item["availability"] == "available" and str(item["available_for_order"]) == "1")
-    return [row(name, weight[1] + "kg", item["price_amount"], KRC_ROOT + slug, stock, protein)]
+    available = item["availability"] == "available" and str(item["available_for_order"]) == "1"
+    mode = re.search(r'"is_catalog"\s*:\s*(true|false)', source)
+    if not mode:
+        raise ValueError("Mode de commande KRC inconnu")
+    closed = mode[1] == "true" or bool(re.search(r'ukooOrderLimitCatalogModeAtLoad\s*=\s*true', source))
+    result = row(name, weight[1] + "kg", item["price_amount"], KRC_ROOT + slug, available and not closed, protein)
+    result["vente_limitee"] = available
+    return [result]
 
 
 def parse_raptor(source):

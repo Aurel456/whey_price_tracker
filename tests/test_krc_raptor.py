@@ -18,7 +18,10 @@ def test_krc_catalogue_and_pdf_revision():
     row, = kr.parse_krc(source, slug)
     assert row["en_stock"] and row["proteines_100g"] == protein
     assert row["px_kg"] == 38.45
-    assert not kr.parse_krc(source.replace("false", "true"), slug)[0]["en_stock"]
+    closed = kr.parse_krc(source.replace("false", "true"), slug)[0]
+    assert not closed["en_stock"] and closed["vente_limitee"]
+    sold_out = kr.parse_krc(source.replace('available&quot;', 'unavailable&quot;'), slug)[0]
+    assert not sold_out["vente_limitee"] and not sold_out["en_stock"]
     assert not kr.parse_krc(source + "ukooOrderLimitCatalogModeAtLoad = true", slug)[0]["en_stock"]
     with pytest.raises(ValueError):
         kr.parse_krc(source.replace(label, "reformulation.pdf"), slug)
@@ -37,3 +40,23 @@ def test_raptor_flavour_and_stock():
     assert chocolate["proteines_100g"] == 82.5 and not chocolate["en_stock"]
     with pytest.raises(ValueError):
         kr.parse_raptor(source.replace("Protéines 82,5 g", ""))
+
+
+def test_limited_ranked_without_claiming_stock(tmp_path, monkeypatch):
+    core = kr.core
+    monkeypatch.setattr(core, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(core, "DOCS_DIR", tmp_path)
+    rows = [dict(kr.row("Whey", "1kg", 24, "https://www.krc-nutrition.com/accueil/a", False, 80),
+                 vente_limitee=True),
+            dict(kr.row("Rupture", "1kg", 15, "https://www.krc-nutrition.com/accueil/b", False, 80),
+                 vente_limitee=False)]
+    for _ in range(2):
+        core.append_rows(rows, kr.KRC)
+    snap = core._site_snapshot(kr.KRC)
+    assert [it["produit"] for it in snap["items"]] == ["Whey"]
+    assert len(core.load_rows(kr.KRC)) == 2
+    data = json.loads(core.generate_api([kr.KRC]).read_text(encoding="utf-8"))
+    sizes = {p["name"]: p["sizes"][0] for p in data["products"]}
+    assert sizes["Whey"]["rank"] == 1 and sizes["Whey"]["limited"]
+    assert not sizes["Whey"]["inStock"]
+    assert sizes["Rupture"]["rank"] is None

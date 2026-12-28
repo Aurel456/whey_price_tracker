@@ -31,13 +31,13 @@ function urlKey(url) {
 
 async function getData() {
   const { cache } = await ext.storage.local.get('cache');
-  if (cache && Date.now() - cache.at < TTL_MS) return cache.data;
+  if (cache?.schema === 2 && Date.now() - cache.at < TTL_MS) return cache.data;
   try {
     const res = await fetch(API_URL, { cache: 'no-cache' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     if (data.version !== 1) throw new Error('Version d\'API inattendue : ' + data.version);
-    await ext.storage.local.set({ cache: { at: Date.now(), data } });
+    await ext.storage.local.set({ cache: { schema: 2, at: Date.now(), data } });
     return data;
   } catch (err) {
     if (cache) return cache.data; // hors ligne : dernières données connues
@@ -92,10 +92,15 @@ const SYSTEM_PROMPT = [
   'Règles : ne recommande QUE des offres présentes dans les données, n\'invente aucun prix ni',
   'produit. Compare au coût réel, pas au prix du pot. Cite le nom, le site, la taille, le prix',
   'et le coût réel. Signale si un prix est au plus bas. Si rien ne convient, dis-le.',
+  'Indique les ventes limitées et leur ouverture à midi à Paris. Écarte les ruptures.',
   'Pas de conseil médical. Réponds en français, en 150 mots maximum, avec une liste courte.',
 ].join(' ');
 
 async function ask({ question, context }) {
+  const consent = ext.runtime.getManifest().browser_specific_settings?.gecko?.data_collection_permissions;
+  if (globalThis.browser && consent && !(await ext.permissions.contains({data_collection: consent.optional}))) {
+    return { error: "Autorise le partage facultatif dans les options avant de demander un conseil IA." };
+  }
   const r = await llmFetch('/chat/completions', {
     method: 'POST',
     body: JSON.stringify({

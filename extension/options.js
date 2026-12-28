@@ -19,8 +19,11 @@ async function load() {
 // (déclarée en optionnelle dans le manifeste), accordée au clic.
 async function ensureHostPermission(url) {
   const origin = new URL(url).origin + '/*';
-  if (origin === 'https://api.groq.com/*') return true;
-  return ext.permissions.request({ origins: [origin] });
+  const consent = ext.runtime.getManifest().browser_specific_settings?.gecko?.data_collection_permissions;
+  const request = {};
+  if (globalThis.browser && consent) request.data_collection = consent.optional;
+  if (origin !== 'https://api.groq.com/*') request.origins = [origin];
+  return !Object.keys(request).length || ext.permissions.request(request);
 }
 
 async function save() {
@@ -41,7 +44,7 @@ async function test() {
   const r = await ext.runtime.sendMessage({ type: 'models' });
   if (r.error === 'NO_KEY') return status('Aucune clé enregistrée.', 'err');
   if (r.error) return status('Échec : ' + r.error, 'err');
-  $('models').innerHTML = r.models.map((m) => `<option value="${m.replace(/"/g, '&quot;')}">`).join('');
+  $('models').replaceChildren(...r.models.map(m => new Option(m, m)));
   status(`Connexion OK — ${r.models.length} modèles disponibles (liste proposée dans le champ Modèle).`, 'ok');
 }
 

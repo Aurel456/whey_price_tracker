@@ -173,6 +173,7 @@
 
   // Où se situe un prix par rapport à l'historique de CETTE taille.
   function priceStatus(s, price = s.price) {
+    if (s.limited) return ['Vente limitée · 12 h', 'warn'];
     if (!s.inStock && price === s.price) return ['Rupture', 'muted'];
     const eps = 1e-9;
     if (price <= s.minAll + eps) {
@@ -354,7 +355,7 @@
     const gap = ownBest ? Math.round((1 - top.metric / ownBest) * 100) : null;
     const siteName = esc(res.sites[top.site]?.name || top.site);
     return `<section class="alt"><div class="lbl">Moins cher${family}</div>
-      <div class="row1"><a href="${esc(top.url)}" target="_blank" rel="noopener">${esc(top.name)}</a>
+      <div class="row1"><a href="${esc(top.url)}" target="_blank" rel="noopener">${esc(top.name)}${top.limited ? ' · Vente limitée à midi' : ''}</a>
         <span class="metric">${num(top.metric, res.metric.decimals)} €</span></div>
       <div class="row1 sub"><span>${siteName} · ${esc(top.size)} · ${num(top.price)} €</span>
         ${gap > 0 ? `<span class="chip good">−${gap} % au coût réel</span>` : ''}</div></section>`;
@@ -406,7 +407,7 @@
     const d = metric ? metric.decimals : 2;
     const sizes = [...product.sizes].sort((a, b) =>
       (a.metric ?? Infinity) - (b.metric ?? Infinity) || a.price - b.price);
-    const ownBest = sizes.find((s) => s.metric != null && s.inStock)?.metric ?? null;
+    const ownBest = sizes.find((s) => s.metric != null && (s.inStock || s.limited))?.metric ?? null;
     const tracked = trackedFor(live);
     const lm = selectionMetric(live, tracked);
     const shown = ui.expanded ? sizes : sizes.slice(0, VISIBLE_SIZES);
@@ -416,6 +417,7 @@
       + `<th class="num">Coût réel${metric ? `<span class="sub">€ ${esc(metric.unit)}</span>` : ''}</th></tr></thead>`;
     return `<div class="pname" title="${esc(product.name)}">${esc(product.name)}</div>
       <div class="unit">${esc(site?.name || '')} · relevé du ${frDate(site?.lastScrape || generated)}</div>
+      ${sizes.some(s=>s.limited) ? '<p style="margin:10px 14px;padding:8px 10px;background:#fff2de;color:#793500;border-radius:8px;font-size:12px">KRC ouvre à 12 h (Paris), dans la limite de sa capacité du jour. Vérifie la commande sur la fiche.</p>' : ''}
       ${live ? liveHtml(live, tracked, lm) : ''}
       <table>${head}<tbody>${shown.map((s) => rowHtml(s, d, s === tracked)).join('')}</tbody></table>
       ${hidden > 0 ? `<button class="more">Voir ${hidden} autre${hidden > 1 ? 's' : ''} taille${hidden > 1 ? 's' : ''}</button>` : ''}
@@ -458,7 +460,7 @@
     draw();
   }
 
-  const bestOffer = (p) => p.sizes.filter((s) => s.metric != null && s.inStock)
+  const bestOffer = (p) => p.sizes.filter((s) => s.metric != null && (s.inStock || s.limited))
     .sort((a, b) => a.metric - b.metric)[0] || null;
 
   const TYPE_LABEL = { whey: 'Whey', omega3: 'Oméga-3', creatine: 'Créatine' };
@@ -468,7 +470,7 @@
   function seenBody() {
     const items = Object.values(seen);
     if (!items.length) {
-      return '<p class="empty">Les fiches HSN et MyProtein suivies que tu ouvres s\'ajoutent ici automatiquement, avec la taille et le prix que tu as regardés.</p>';
+      return '<p class="empty">Les fiches suivies que tu ouvres s\'ajoutent ici automatiquement, avec la taille et le prix que tu as regardés.</p>';
     }
     if (!data) { loadData(); return '<p class="empty">Chargement des prix…</p>'; }
     const byKey = Object.fromEntries(data.products.map((p) => [p.key, p]));
@@ -509,7 +511,7 @@
       if (filters.type === 'whey' && filters.family !== 'all' && p.family !== filters.family) continue;
       if (filters.type === 'whey' && filters.noSweet && !p.tags.includes('sans_edulcorant')) continue;
       for (const s of p.sizes) {
-        if (s.metric == null || (filters.inStock && !s.inStock)) continue;
+        if (s.metric == null || (filters.inStock && !s.inStock && !s.limited)) continue;
         if (budget > 0 && s.price > budget) continue;
         out.push({ p, s });
       }
@@ -530,7 +532,7 @@
         budget_max_par_pot_eur: parseFloat(filters.budget) || null,
       },
       offres: list.slice(0, 12).map(({ p, s }) => ({
-        nom: p.name, site: data.sites[p.site]?.name, taille: s.size, prix_eur: s.price,
+        vente_limitee: !!s.limited, en_stock: s.inStock, nom: p.name, site: data.sites[p.site]?.name, taille: s.size, prix_eur: s.price,
         cout_reel: Number(s.metric.toFixed(m.decimals)), rang: s.rank ? `${s.rank}/${s.of}` : null,
         plus_bas_90j_eur: s.min90, au_plus_bas: s.price <= s.min90 + 1e-9, tags: p.tags,
         temps_fort_promo: s.promo ? { evenement: s.promo.event, plus_bas_30j_avant_eur: s.promo.ref } : null,
@@ -568,7 +570,7 @@
       Object.entries(data.families).filter(([k]) => k.startsWith('whey:'))
         .map(([k, l]) => `<option value="${k}"${filters.family === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
     const checks = `${filters.type === 'whey' ? `<label><input type="checkbox" data-f="noSweet"${filters.noSweet ? ' checked' : ''}> Sans édulcorant</label>` : ''}
-      <label><input type="checkbox" data-f="inStock"${filters.inStock ? ' checked' : ''}> En stock</label>
+      <label><input type="checkbox" data-f="inStock"${filters.inStock ? ' checked' : ''}> En stock ou vente limitée</label>
       <label>Pot ≤ <input type="number" min="0" step="1" data-f="budget" value="${esc(filters.budget)}" placeholder="—"> €</label>`;
     // L'ordre de la liste est déjà le classement : pas de rang « #1/8 » à côté,
     // qui mélangeait les familles (végétales / Basique…) quand toutes les gammes
@@ -577,7 +579,7 @@
     const li = list.slice(0, RECO_SHOWN).map(({ p, s }, idx) => {
       const low = s.min90 != null && s.price <= s.min90 + 1e-9;
       const promo = s.promo ? promoChip(s, s.price) : '';
-      return `<li><div class="top"><span><span class="idx">${idx + 1}</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a>${
+      return `<li><div class="top"><span><span class="idx">${idx + 1}</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a>${s.limited ? '<span class="chip warn">Vente limitée · 12 h</span>' : ''}${
         seen[p.key] ? '<span class="tag seen">déjà vu</span>' : ''}</span>
           <span class="metric">${num(s.metric, m.decimals)} €</span></div>
         <div class="bot"><span class="sub">${esc(data.sites[p.site]?.name || p.site)} · ${esc(s.size)} · ${num(s.price)} €${
@@ -784,11 +786,22 @@
   }
 
   function tick() {
-    if (location.href !== lastHref) {
-      lastHref = location.href;
+    let href = location.href;
+    // Une page Shopify sans paramètre peut sélectionner le parfum par défaut dans le formulaire.
+    if (['www.nutrimuscle.com','www.amnutrition.fr','raptornutrition.fr'].includes(location.hostname)) {
+      const url = new URL(href);
+      const ids = new Set([...document.querySelectorAll('main form[action*="/cart/add"] [name="id"]')]
+        .map(el=>el.value).filter(id=>/^\d+$/.test(id)));
+      if (!url.searchParams.has('variant') && ids.size===1) {
+        url.searchParams.set('variant', [...ids][0]);
+        href = url.href;
+      }
+    }
+    if (href !== lastHref) {
+      lastHref = href;
       mpVariantsCache = null;
-      ext.runtime.sendMessage({ type: 'lookup', url: location.href })
-        .then(mount)
+      ext.runtime.sendMessage({ type: 'lookup', url: href })
+        .then(response => { if (lastHref === href) return mount(response); })
         .catch(() => { /* API injoignable : on n'affiche rien plutôt qu'une erreur */ });
       return;
     }

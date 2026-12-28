@@ -80,7 +80,7 @@ Seul `data/` est versionné : chaque relevé ajoute quelques Ko de lignes CSV, d
 
 ## Automatisation (GitHub Actions)
 
-KRC rouvre les commandes à midi et les suspend lorsque la capacité quotidienne est atteinte. Le lancement est prévu peu après midi, avec ajustement automatique à l’heure d’été et d’hiver. GitHub peut retarder le démarrage. Un relevé en mode catalogue conserve les prix dans l’historique et exclut ces offres du classement.
+KRC rouvre les commandes à midi et les suspend lorsque la capacité quotidienne est atteinte. Le lancement est prévu peu après midi, avec ajustement automatique à l’heure d’été et d’hiver. GitHub peut retarder le démarrage. Le statut « Vente limitée » conserve les références KRC disponibles dans le classement même en mode catalogue. Les ruptures produit restent exclues.
 
 `.github/workflows/track-prices.yml`, tous les jours à 12 h 03 (heure de Paris) :
 
@@ -96,7 +96,7 @@ Un push qui modifie le code de génération republie le site sans re-scraper. `t
 
 Une bulle **déplaçable** (glisser par l'en-tête ou la pastille, position mémorisée) avec trois onglets :
 
-- **Ce produit** (fiche HSN ou MyProtein suivie) :
+- **Ce produit** (fiche suivie chez les onze marchands, avec variante identifiée si nécessaire) :
   - **« Ta sélection »** suit la taille et le prix affichés sur la page, et recalcule en direct le coût réel et le classement ;
   - pour chaque taille : coût réel, **classement** parmi les références comparables tous sites confondus, prix comparé à son **plus bas sur 90 jours** ;
   - la **référence la moins chère de la même famille**. Une whey CFM est comparée aux CFM, jamais à un isolat de soja.
@@ -110,7 +110,7 @@ L'extension lit `api/v1/prices.json` sur GitHub Pages (mis en cache 1 h). La mé
 Installation en local :
 
 - **Chrome / Edge / Brave** : `chrome://extensions` → activer le *Mode développeur* → *Charger l'extension non empaquetée* → choisir le dossier `extension/`.
-- **Firefox** : `about:debugging#/runtime/this-firefox` → *Charger un module complémentaire temporaire* → choisir `extension/manifest.json`.
+- **Firefox 140+** : `about:debugging#/runtime/this-firefox` → *Charger un module complémentaire temporaire* → choisir `extension/manifest.json`.
 
 Le format de l'API est versionné (`v1`) : ne renommer aucun champ sans publier un `v2/` à côté, car les extensions installées ne se mettent pas à jour en même temps que le site.
 

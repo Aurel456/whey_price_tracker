@@ -16,10 +16,6 @@ permissions:
   pages: write     # déploiement GitHub Pages
   id-token: write  # requis par actions/deploy-pages
 
-# Force les actions JavaScript sur Node 24 (Node 20 sera retiré en sept 2026)
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 concurrency:
   group: track-prices
   cancel-in-progress: false
@@ -33,10 +29,10 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
           cache: 'pip'
@@ -48,7 +44,7 @@ jobs:
 
       - name: Cache Playwright browsers
         if: github.event_name != 'push'
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}
@@ -157,7 +153,7 @@ jobs:
           fi
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: docs
           name: github-pages-${{ github.run_attempt }}
@@ -169,7 +165,7 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deploy
         continue-on-error: true
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5.0.1
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
 
@@ -182,7 +178,7 @@ jobs:
       - name: Deploy to GitHub Pages (2e tentative)
         id: deploy_retry
         if: steps.deploy.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5.0.1
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
 
@@ -196,7 +192,7 @@ jobs:
 
       - name: Deploy vrai-prix to Cloudflare
         if: "${{ !cancelled() && steps.cloudflare_build.outcome == 'success' }}"
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@v4.1.3
         with:
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

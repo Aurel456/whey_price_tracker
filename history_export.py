@@ -10,7 +10,7 @@ def export_history(sites):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.unlink(missing_ok=True)
-    columns = core.PRICE_COLS
+    columns = core.PRICE_COLS + ["Vente limitée"]
     schema = ", ".join(
         f'"{col}" ' + ("REAL" if col in core.NUMERIC_COLS else
                        "INTEGER" if col in core.BOOL_COLS else "TEXT")
@@ -21,7 +21,7 @@ def export_history(sites):
         params = ",".join("?" for _ in range(len(columns) + 1))
         for site in sites:
             db.executemany(f"INSERT INTO prices VALUES ({params})", (
-                (site.slug, *(row[col] for col in columns))
+                (site.slug, *(row.get(col) for col in columns))
                 for row in core.price_rows(site)
             ))
         db.execute("CREATE INDEX variant ON prices(site, URL, Taille, Date)")

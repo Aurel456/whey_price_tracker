@@ -99,7 +99,7 @@ def hero(day, sites, products, days, observations):
     <div class="jump"><a class="action" href="#compare">Comparer les prix <span>↓</span></a>
     <a class="learn" href="guides.html">Lire les guides →</a></div></div>{ART}</div></header>
     <div class="tape"><div class="wrap"><span><i></i> Dernier relevé le {day}</span>
-    <b>✳</b><span>{sites} marchands</span><b>✳</b><span>{products} produits en stock</span>
+    <b>✳</b><span>{sites} marchands</span><b>✳</b><span>{products} produits classés</span>
     <b>✳</b><span>{days} jours d’historique</span><b>✳</b>
     <span>{observations:,} relevés de prix</span></div></div>""".replace(f"{observations:,}", f"{observations:,}".replace(",", " "))
 
@@ -115,18 +115,16 @@ def compare(snaps, kinds, match_html, today_str):
             if not metric or metric <= 0 or not item["prix"] or not item["url"].startswith("https://"):
                 continue
             key = item["url"], item["taille"], item["produit"]
-            offers.append(dict(kind=kind, brand=snap["cfg"].brand, tier=item["wheyTier"],
+            offers.append(dict(kind=kind, limited=item["limited"], brand=snap["cfg"].brand, tier=item["wheyTier"],
                                name=item["produit"], size=item["taille"], price=item["prix"],
                                protein=item["prot"], epa=item["epa"], dha=item["dha"],
                                cost=metric, date=item["date"], url=item["url"],
                                history=snap["recent"].get(key, []), lows=snap["lows"].get(key, {})))
     krc_note = ""
     if any(s["cfg"].slug == "krc" for s in snaps):
-        status = ("Commandes possibles au relevé." if any(o["brand"] == "KRC Nutrition" for o in offers)
-                  else "Aucun format confirmé disponible au relevé.")
-        krc_note = (f'<p class="fine krc-note"><b>KRC Nutrition · {status}</b> '
-                    'Vise 12 h à 13 h, heure de Paris. Les commandes rouvrent à midi et peuvent fermer '
-                    'avant 13 h si la capacité du jour est atteinte. '
+        krc_note = ('<p class="fine krc-note"><b>KRC Nutrition · Vente limitée</b> '
+                    '<span id="krc-clock"></span> Les commandes ouvrent à midi, heure de Paris, '
+                    'jusqu’à la limite quotidienne. Vérifie la disponibilité avant achat. '
                     '<a href="https://www.krc-nutrition.com/" target="_blank" rel="noopener">Vérifier chez KRC ↗</a>'
                     ' · <a href="krc-dashboard.html">Historique des prix</a></p>')
     data = json.dumps(offers, ensure_ascii=False).replace("<", r"\u003c")
@@ -140,7 +138,7 @@ def compare(snaps, kinds, match_html, today_str):
     <div class="compare-title"><h2>Le comparateur<span>.</span></h2>
     <label class="lookup"><svg viewBox="0 0 24 24" width="21" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     <input id="find-offer" type="search" aria-label="Rechercher dans la catégorie" placeholder="Rechercher un produit…"></label></div>
-    <p class="how">D’abord le prix du jour, puis les meilleurs prix observés sur 90 ou 180 jours. Seuls les formats signalés en stock au relevé du <b>{today_str}</b> entrent dans le classement.</p>
+    <p class="how">D’abord le prix du jour, puis les meilleurs prix observés sur 90 ou 180 jours. Relevé du <b>{today_str}</b>. Les ventes limitées sont signalées en orange. Les ruptures sont exclues.</p>
     <div class="switches">{buttons}</div>
     <div class="controls"><select id="tier" aria-label="Gamme de protéines"></select>
     <select id="vendor" aria-label="Marchand"></select>

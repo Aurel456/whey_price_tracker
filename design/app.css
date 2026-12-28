@@ -181,3 +181,8 @@ article aside,article .calc,article details{border:var(--line)}article aside{bac
 }
 .krc-note{margin-top:14px;padding:12px 16px;border-left:4px solid var(--purple);background:#f0ebff;border-radius:4px 12px 12px 4px;line-height:1.55}
 .krc-note[hidden]{display:none}.krc-note b,.krc-note a{color:var(--ink)}.krc-note a{text-decoration:underline}
+.limited,.limited-shop{display:inline-block;background:#ffe1b3;color:#763506;font-weight:800;font-size:12px;line-height:1.45;border-radius:20px;padding:3px 8px}
+.limited-shop{padding:7px 5px;text-align:center}
+.krc-note{background:#fff0d6;border-left-color:#ed8d2a}
+#krc-clock{font-weight:750}
+@media(max-width:500px){.availability{flex:1 1 100%}#progress{width:100%}}

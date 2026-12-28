@@ -218,7 +218,7 @@ NUMERIC_COLS = {
     h for h in HEADERS
     if h == "Portions" or any(u in h for u in ("(€)", "(g/", "(mg/", "(kcal/"))
 }
-BOOL_COLS = {"En stock"}
+BOOL_COLS = {"En stock", "Vente limitée"}
 
 
 # ── Stockage CSV ──────────────────────────────────────────────────────────────
@@ -336,6 +336,8 @@ def price_rows(cfg):
     """Harmonise les unités sans réécrire les archives brutes."""
     for rec in _read_csv(cfg.prices_path):
         row = {h: _cast_cell(h, rec.get(h, "")) for h in PRICE_COLS}
+        if cfg.slug == "krc":
+            row["Vente limitée"] = rec.get("Vente limitée") == "True"
         epa, dha = row["EPA (mg/dose)"], row["DHA (mg/dose)"]
         corrected = _omega_per_capsule(row["URL"], epa, dha)
         if corrected != (epa, dha):
@@ -354,7 +356,7 @@ def load_rows(cfg: "SiteConfig" = HSN_CFG) -> list:
     rows = []
     for row in price_rows(cfg):
         row.update(products.get(row.get("URL") or "", dict.fromkeys(PRODUCT_COLS)))
-        rows.append({h: row[h] for h in HEADERS})
+        rows.append({h: row[h] for h in HEADERS} | ({"Vente limitée": row["Vente limitée"]} if "Vente limitée" in row else {}))
     return rows
 
 
@@ -364,20 +366,25 @@ def append_rows(rows: list, cfg: "SiteConfig" = HSN_CFG):
     today = date.today().isoformat()
     records = [_row_record(r, today) for r in rows]
 
-    _migrate_header(cfg.prices_path, PRICE_COLS)
-    _drop_today_duplicates(cfg.prices_path, records, today)
+    cols = PRICE_COLS
+    if cfg.slug == "krc":
+        cols = PRICE_COLS + ["Vente limitée"]
+        for rec, source in zip(records, rows):
+            rec["Vente limitée"] = source.get("vente_limitee", False)
+    _migrate_header(cfg.prices_path, cols)
+    _drop_today_duplicates(cfg.prices_path, records, today, cols)
     new_file = not cfg.prices_path.exists()
     with cfg.prices_path.open("a", encoding="utf-8", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         if new_file:
-            w.writerow(PRICE_COLS)
+            w.writerow(cols)
         for rec in records:
-            w.writerow([_fmt_cell(rec.get(h)) for h in PRICE_COLS])
+            w.writerow([_fmt_cell(rec.get(h)) for h in cols])
 
     save_products(records, cfg)
 
 
-def _drop_today_duplicates(path: Path, records: list, today: str) -> None:
+def _drop_today_duplicates(path: Path, records: list, today: str, cols: list) -> None:
     """Rend `append_rows` idempotent : la CI relance un tracker en échec, et un
     tracker peut planter APRÈS avoir écrit (dans `generate_dashboard` p. ex.).
     Les lignes du jour déjà présentes pour un même (produit, taille) sont
@@ -391,9 +398,9 @@ def _drop_today_duplicates(path: Path, records: list, today: str) -> None:
         return
     with path.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
-        w.writerow(PRICE_COLS)
+        w.writerow(cols)
         for rec in keep:
-            w.writerow([rec.get(c, "") for c in PRICE_COLS])
+            w.writerow([rec.get(c, "") for c in cols])
 
 
 def _migrate_header(path: Path, cols: list) -> None:
@@ -1444,7 +1451,7 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
             "labels":      list(manual.get("labels", []) or []),
             "note":        str(manual.get("note", "") or ""),
             "hasIngredients": bool(ingr.strip()) if isinstance(ingr, str) else False,
-            "en_stock":    r.get("En stock"),
+            "en_stock":    r.get("En stock"), "limited": bool(r.get("Vente limitée")),
             # Statut catalogue, distinct de la rupture de stock : False = plus vu
             # au scraping depuis > STALE_SIZE_DAYS jours (retiré du catalogue,
             # taille ou nom changé). Retiré définitivement après INACTIVE_DROP_DAYS.
@@ -1934,12 +1941,12 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
         "const RANK_COLORS = {best:'#1D9E75', deal:'#FF6B35', base:'#9074d6', oos:'#C9CDD3'};\n"
         "function rankData(key){\n"
         "  const rows=getFiltered().filter(r=>r[key]!=null).sort((a,b)=>a[key]-b[key]).slice(0,RANK_TOP);\n"
-        "  const best=rows.find(r=>r.en_stock!==false); // la meilleure offre ACHETABLE\n"
+        "  const best=rows.find(r=>(r.en_stock!==false||r.limited)); // la meilleure offre ACHETABLE\n"
         "  return {\n"
         "    // Sur mobile l'axe des libellés mange la largeur : noms plus courts.\n"
         "    labels: rows.map(r=>{const n=innerWidth<600?14:30;const p=r.produit;return (p.length>n?p.slice(0,n-1)+'…':p)+' · '+r.taille;}),\n"
         "    datasets:[{data:rows.map(r=>r[key]), rows, borderRadius:4, maxBarThickness:18,\n"
-        "      backgroundColor:rows.map(r=>r.en_stock===false?RANK_COLORS.oos:r===best?RANK_COLORS.best:r.isDeal?RANK_COLORS.deal:RANK_COLORS.base)}]\n"
+        "      backgroundColor:rows.map(r=>(r.en_stock===false&&!r.limited)?RANK_COLORS.oos:r===best?RANK_COLORS.best:r.isDeal?RANK_COLORS.deal:RANK_COLORS.base)}]\n"
         "  };\n"
         "}\n"
         "const COPTS=(d=2)=>({\n"
@@ -1947,7 +1954,7 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
         "  plugins:{legend:{display:false},tooltip:{callbacks:{\n"
         "    title:items=>{const r=items[0].dataset.rows[items[0].dataIndex];return r.produit+' — '+r.taille;},\n"
         "    label:ctx=>{const r=ctx.dataset.rows[ctx.dataIndex];\n"
-        "      return fmt(ctx.parsed.x,d)+' · prix '+fmt(r.prix)+(r.isDeal?' · 🔥 DEAL':'')+(r.en_stock===false?' · rupture':'');}}}},\n"
+        "      return fmt(ctx.parsed.x,d)+' · prix '+fmt(r.prix)+(r.isDeal?' · 🔥 DEAL':'')+((r.en_stock===false&&!r.limited)?' · rupture':'');}}}},\n"
         "  scales:{x:{grid:{color:'rgba(0,0,0,0.06)'},ticks:{font:{size:11},callback:v=>fmt(v,d)},beginAtZero:true},\n"
         "          y:{grid:{display:false},ticks:{font:{size:11},autoSkip:false}}}\n"
         "});\n"
@@ -2070,7 +2077,7 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
         "    const dealBadge = r.isDeal ? `<span class='deal-badge' title='Sous la moyenne historique de plus de 5%'>🔥 DEAL</span>` : '';\n"
         "    const promoBadge = promoBadgeHtml(r);\n"
         "    const missing = (currentTab==='whey' && isMissingInfo(r)) ? `<span class='missing-pill' title='Pas (ou peu) d&apos;info détectée — clic ✏️ pour annoter'>❓ à classer</span>` : '';\n"
-        "    const oosBadge = r.en_stock === false ? `<span class='oos-badge' title='Rupture de stock détectée au dernier scraping'>⚠️ Rupture</span>` : '';\n"
+        "    const oosBadge = r.limited ? `<span class='oos-badge' style='background:#ffe5bd;color:#823b08'>Vente limitée · 12 h</span>` : r.en_stock === false ? `<span class='oos-badge' title='Rupture de stock détectée au dernier scraping'>⚠️ Rupture</span>` : '';\n"
         "    const inactifBadge = r.actif === false ? `<span class='inactif-badge' title='Plus vu au scraping depuis ${r.joursAbsent} jour(s) — sans doute retiré du catalogue. Prix affiché = dernier connu.'>💤 Inactif</span>` : '';\n"
         "    const eff = effectiveTags(r.produit);\n"
         "    const noteLine = eff.note ? `<div class='note-line'>📝 ${escapeHtml(eff.note)}</div>` : '';\n"
@@ -2183,7 +2190,7 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
         "  selectedTrendIndices=[];\n"
         "  if(currentTab!=='global'){\n"
         "    const key=(TREND_META[currentTab]||TREND_META.whey).key;\n"
-        "    const rows=getFiltered().filter(r=>r[key]!=null&&r.en_stock!==false).sort((a,b)=>a[key]-b[key]);\n"
+        "    const rows=getFiltered().filter(r=>r[key]!=null&&(r.en_stock!==false||r.limited)).sort((a,b)=>a[key]-b[key]);\n"
         "    for(const r of rows){\n"
         "      const i=HISTORY.findIndex(h=>h.produit===r.produit&&h.taille===r.taille);\n"
         "      if(i>=0&&!selectedTrendIndices.includes(i)) selectedTrendIndices.push(i);\n"
@@ -2438,7 +2445,7 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
         "  cards.push(`<div class='card'><div class='card-label'>${escapeHtml(TYPE_TAB_LABEL[currentTab]||'Produits')}</div><div class='card-value'>${prods}</div></div>`);\n"
         "  if(currentTab==='global'){\n"
         "    const dealCount = tabRows.filter(r=>r.isDeal).length;\n"
-        "    const oosCount  = tabRows.filter(r=>r.en_stock===false).length;\n"
+        "    const oosCount  = tabRows.filter(r=>(r.en_stock===false&&!r.limited)).length;\n"
         "    cards.push(`<div class='card'><div class='card-label'>🔥 DEALs en cours</div><div class='card-value' style='color:#FF6B35'>${dealCount}</div><div class='card-sub'>sous moyenne historique -5%</div></div>`);\n"
         "    if(oosCount>0) cards.push(`<div class='card'><div class='card-label'>⚠️ Ruptures</div><div class='card-value' style='color:#B23B3B'>${oosCount}</div><div class='card-sub'>listé mais indisponible</div></div>`);\n"
         "    const inactCount = RAW.filter(r=>r.actif===false).length;\n"
@@ -2855,7 +2862,7 @@ def _recommendation_data(rows: list) -> list:
             "coutKgCrea": r.get("Coût/kg créatine (€)") or r.get("Cout/kg créatine (€)"),
             "epa": r.get("EPA (mg/dose)"), "dha": r.get("DHA (mg/dose)"),
             "categorie": str(r.get("Catégorie") or ""),
-            "en_stock": r.get("En stock"),
+            "en_stock": r.get("En stock"), "limited": bool(r.get("Vente limitée")),
             "sweeteners": sweeteners, "wheyTypes": whey_types, "typeTags": type_tags,
             # Champs dérivés pour le recommandeur interactif
             "concentration": concentration,
@@ -2868,6 +2875,8 @@ def _recommendation_data(rows: list) -> list:
             "isDeal": deal.get((prod, size), False),
         }
         it["badges"] = _reco_badges(it)
+        if it["limited"]:
+            it["badges"].insert(0, ["Vente limitée · 12 h", "amber"])
         items.append(it)
     return items
 
@@ -2989,7 +2998,7 @@ def generate_recommendations(rows=None, cfg: "SiteConfig" = HSN_CFG):
     today_str = date.fromisoformat(dates[-1]).strftime("%d/%m/%Y") if dates else "—"
 
     def in_stock(it):
-        return it.get("en_stock") is True and it.get("date") == dates[-1]
+        return (it.get("en_stock") is True or it["limited"]) and it.get("date") == dates[-1]
 
     # Données embarquées pour le recommandeur JS : items en stock, métrique de
     # classement présente. Les whey sont restreintes à la catégorie "Whey" (≥70 %)
@@ -3280,7 +3289,7 @@ COMPARATIF_CSS = """
 def _site_snapshot(cfg: "SiteConfig") -> dict:
     """Dernier état d'un site : items en stock + méta (nb produits, jours suivis)."""
     rows = load_rows(cfg)
-    items = [it for it in _recommendation_data(rows) if it.get("en_stock") is True]
+    items = [it for it in _recommendation_data(rows) if it.get("en_stock") is True or it["limited"]]
     dates = sorted({str(r.get("Date", "")) for r in rows if r.get("Date")})
     recent = defaultdict(list)
     lows = defaultdict(dict)
@@ -3289,7 +3298,7 @@ def _site_snapshot(cfg: "SiteConfig") -> dict:
     if dates:
         last = date.fromisoformat(dates[-1])
         for row in rows:
-            if not row["Date"] or row["En stock"] is not True or (row["Prix (€)"] or 0) <= 0:
+            if not row["Date"] or (row["En stock"] is not True and not row.get("Vente limitée")) or (row["Prix (€)"] or 0) <= 0:
                 continue
             age = (last - date.fromisoformat(row["Date"])).days
             key = row["URL"], row["Taille"], row["Produit"]
@@ -3342,7 +3351,7 @@ def generate_comparatif(sites: list) -> None:
     # Ne pas présenter un ancien stock ou un stock inconnu comme disponible.
     for snap in snaps:
         snap["items"] = [it for it in snap["items"]
-                         if it["date"] == all_dates[-1] and it["en_stock"] is True]
+                         if it["date"] == all_dates[-1] and (it["en_stock"] is True or it["limited"])]
         snap["n_produits"] = len({it["produit"] for it in snap["items"]})
     tot_produits = sum(s["n_produits"] for s in snaps)
     tot_releves  = sum(s["n_releves"] for s in snaps)
@@ -3420,7 +3429,7 @@ def generate_comparatif(sites: list) -> None:
             if m["tie"]:
                 note = f"Les deux premières offres sont à moins de {TIE_PCT} % d’écart."
             elif len(m["entries"]) == 1:
-                note = "Un seul marchand propose une offre comparable en stock."
+                note = "Un seul marchand propose une offre comparable."
             match_html += (
                 f"<div class='vs-block' data-kind='{kind}' data-tier='{tier}' data-label='{_esc(label)}'>"
                 f"<div class='vs-head'><span class='vs-crit'><b>{_esc(label)}</b> · Classement par {k['unit_long']}</span></div>"
@@ -3451,7 +3460,7 @@ def generate_comparatif(sites: list) -> None:
         # ── Explorer par site
         site_cards = "".join(
             f"<div class='site-card'><h3>{_esc(s['cfg'].brand)}</h3>"
-            f"<div class='vs-sub'>{_esc(s['cfg'].site_domain)} · {s['n_produits']} en stock au dernier relevé</div>"
+            f"<div class='vs-sub'>{_esc(s['cfg'].site_domain)} · {s['n_produits']} au classement du jour</div>"
             f"<p class='site-blurb'>{_esc(SITE_BLURBS.get(s['cfg'].name, ''))}</p>"
             f"<div class='site-links'><a class='cta sm' href='{reco_href(s['cfg'])}'>Recommandations</a>"
             f"<a class='cta sm ghost' href='{dash_href(s['cfg'])}'>Historique des prix</a></div></div>"
@@ -3611,6 +3620,7 @@ def generate_api(sites: list) -> Path:
             })
             offer = {
                 "size": it["taille"], "price": it["prix"], "metric": metric,
+                "limited": it["limited"] and it["date"] == today,
                 "inStock": it.get("en_stock") is True and it["date"] == today, "date": pts[-1][0],
                 "rank": None, "of": None, **_price_stats(pts, today),
                 # Temps fort promo en cours (sinon None) : l'extension recalcule
@@ -3621,7 +3631,7 @@ def generate_api(sites: list) -> Path:
             # Classement : même type, en stock, et pour la whey uniquement la
             # catégorie Whey (≥70 %) — sinon une crème de riz protéinée se
             # retrouve classée face aux isolats.
-            if (metric is not None and offer["inStock"]
+            if (metric is not None and (offer["inStock"] or offer["limited"])
                     and (kind != "whey" or it["categorie"] == "Whey")):
                 offers.append((family, metric, offer, prod))
 
@@ -3639,7 +3649,7 @@ def generate_api(sites: list) -> Path:
         ranking[family] = [[m, prod["key"], offer["size"]] for _, m, offer, prod in pool]
         best[family] = [
             {"key": prod["key"], "site": prod["site"], "url": prod["url"], "name": prod["name"],
-             "size": offer["size"], "price": offer["price"], "metric": m}
+             "size": offer["size"], "price": offer["price"], "metric": m, "limited": offer["limited"]}
             for _, m, offer, prod in pool[:5]
         ]
 

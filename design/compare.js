@@ -25,6 +25,23 @@
   const priceAt = o => period ? o.lows[period] : o;
   let kind, portion = false, limit = 5;
   const heart = byId('heart-icon').innerHTML;
+  const limitedBadge = o => o.limited ? ' <span class="limited">Vente limitée · 12 h</span>' : '';
+  const paris = new Intl.DateTimeFormat('fr-FR', {timeZone:'Europe/Paris', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
+  function updateOpening(now = new Date()) {
+    const clock = byId('krc-clock');
+    if (!clock) return;
+    const hour = Number(paris.format(now).slice(0,2));
+    // À midi UTC le décalage parisien est déjà celui de l’ouverture, même le dimanche du changement d’heure.
+    const noonUTC = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()+(now.getUTCHours()>=12 || hour>=12 ? 1 : 0), 12);
+    const offset = Number(paris.format(noonUTC).slice(0,2))-12;
+    const mins = Math.ceil((noonUTC - offset*3600000 - now.getTime()) / 60000);
+    clock.textContent = hour===12 ? 'Créneau habituel en cours. ' :
+      'Prochaine ouverture dans '+Math.floor(mins/60)+' h '+String(mins%60).padStart(2,'0')+' min. ';
+    for (const link of document.querySelectorAll('.limited-shop')) {
+      link.textContent = hour===12 ? 'Vérifier ↗' : 'À 12 h ↗';
+    }
+  }
+  if (byId('krc-clock')) setInterval(()=>updateOpening(), 30000);
   function saveButton(o) {
     const active = saved.has(id(o));
     return `<button class="like" data-save="${offers.indexOf(o)}" aria-pressed="${active}"
@@ -76,13 +93,13 @@
     const rows = filtered.slice(0,limit).map((o,i) => `
       <div class="offer">
         <span class="place">${String(i+1).padStart(2,'0')}</span>
-        <div class="product"><b>${esc(o.brand)}</b><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.name)}</a>
+        <div class="product"><b>${esc(o.brand)}</b>${limitedBadge(o)}<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.name)}</a>
         <small>${esc(o.size)} · ${euro(o.price)} · ${day(o.date)}${composition(o)}</small></div>
         ${history(o)}
         <div class="truecost"><strong>${euro(priceAt(o).cost*(portion?factor:1), digits)}</strong><small>${unit}</small>
         ${period ? '<small class="low">Min. du '+day(priceAt(o).date)+' · '+priceAt(o).days+' relevé'+(priceAt(o).days>1?'s':'')+'</small><small>Jour · '+euro(o.cost*(portion?factor:1),digits)+'</small>' : ''}</div>
         ${saveButton(o)}
-        <a class="shop" href="${esc(o.url)}" target="_blank" rel="noopener" aria-label="Voir chez ${esc(o.brand)}">Voir <span>→</span></a>
+        <a class="shop${o.limited?" limited-shop":""}" href="${esc(o.url)}" target="_blank" rel="noopener" aria-label="Voir chez ${esc(o.brand)}">Voir <span>→</span></a>
       </div>`).join('');
     byId('results').innerHTML = rows || '<p class="empty">Aucune offre pour ces filtres. <button id="clear">Réinitialiser</button></p>';
     if (query) {
@@ -107,7 +124,11 @@
     }
     byId('progress').max = filtered.length || 1;
     byId('progress').value = Math.min(limit,filtered.length);
-    byId('amount').textContent = Math.min(limit,filtered.length)+' / '+filtered.length+(filtered.length===1?' format en stock':' formats en stock');
+    const limited = filtered.filter(o=>o.limited).length;
+    byId('amount').textContent = Math.min(limit,filtered.length)+' / '+filtered.length+
+      (limited ? ' · '+(filtered.length>limited ? (filtered.length-limited)+' en stock · ' : '')+limited+' en vente limitée' :
+      filtered.length===1?' format en stock':' formats en stock');
+    updateOpening();
     byId('more').hidden = filtered.length <= 5;
     byId('more').dataset.fold = limit>=filtered.length?'yes':'no';
     byId('more').textContent = limit>=filtered.length?'Réduire ↑':'Voir plus ↓';
@@ -128,8 +149,8 @@
   function favorites() {
     const chosen = offers.filter(o=>saved.has(id(o)));
     favoriteLink.querySelector('span').textContent = 'Mes favoris'+(chosen.length?' ('+chosen.length+')':'');
-    byId('save-info').textContent = persistent ? 'Enregistrés sur cet appareil. Seuls les formats en stock apparaissent ici.' : 'Disponibles pendant cette visite.';
-    byId('my-list').innerHTML = chosen.map(o=>`<div class="pick"><div><b>${esc(o.brand)}</b>
+    byId('save-info').textContent = persistent ? 'Enregistrés sur cet appareil. Les ruptures sont masquées.' : 'Disponibles pendant cette visite.';
+    byId('my-list').innerHTML = chosen.map(o=>`<div class="pick"><div><b>${esc(o.brand)}</b>${limitedBadge(o)}
       <a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.name)}</a>
       <small>${esc(o.size)} · ${euro(o.price)} · ${day(o.date)}${composition(o)}</small></div>${saveButton(o)}</div>`).join('')
       || '<p class="empty">Touche le cœur à côté d’une offre pour la retrouver ici.</p>';
@@ -148,7 +169,7 @@
   function pick(id, matches) {
     const best = offers.filter(o=>o.kind==='whey' && matches(clean(o.name))).sort((a,b)=>a.cost-b.cost)[0];
     byId(id).innerHTML = best
-      ? '<a href="'+esc(best.url)+'" target="_blank" rel="noopener">'+esc(best.brand)+' · '+esc(best.name)+' · '+esc(best.size)+' ↗</a><strong>'+euro(best.cost*.03)+' / 30 g de protéines</strong><small>Meilleur coût du jour pour ce type · '+day(best.date)+'</small>'
+      ? '<a href="'+esc(best.url)+'" target="_blank" rel="noopener">'+esc(best.brand)+limitedBadge(best)+' · '+esc(best.name)+' · '+esc(best.size)+' ↗</a><strong>'+euro(best.cost*.03)+' / 30 g de protéines</strong><small>Meilleur coût du jour pour ce type · '+day(best.date)+'</small>'
       : 'Aucun format correspondant en stock au dernier relevé.';
   }
   pick('soy-pick', name=>name.includes('soja') && name.includes('isolat'));

@@ -1,19 +1,42 @@
 {
   "manifest_version": 3,
   "name": "Vrai prix — whey, créatine, oméga-3",
-  "version": "0.4.1",
-  "description": "Affiche le coût réel (€/kg de protéine, €/g d'EPA+DHA…), le classement et l'historique de prix sur les fiches HSN et MyProtein, garde en mémoire les produits consultés et conseille selon tes filtres.",
-  "permissions": ["storage"],
-  "host_permissions": ["https://aurel456.github.io/*", "https://api.groq.com/*"],
-  "optional_host_permissions": ["https://*/*"],
+  "version": "0.5.0",
+  "description": "Compare les prix de protéines, créatine et oméga-3 chez 11 marchands. Coût réel, historique, classement et ventes limitées KRC.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://aurel456.github.io/*",
+    "https://api.groq.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
   "background": {
     "service_worker": "background.js",
-    "scripts": ["background.js"]
+    "scripts": [
+      "background.js"
+    ]
   },
   "content_scripts": [
     {
-      "matches": ["https://www.hsnstore.fr/*", "https://fr.myprotein.com/*"],
-      "js": ["content.js"],
+      "matches": [
+        "https://www.hsnstore.fr/*",
+        "https://fr.myprotein.com/*",
+        "https://www.nutripure.fr/fr/*",
+        "https://www.nutrimuscle.com/products/*",
+        "https://fr.esn.com/products/*",
+        "https://www.bulk.com/fr/products/*",
+        "https://www.decathlon.fr/p/*",
+        "https://www.krc-nutrition.com/accueil/*",
+        "https://raptornutrition.fr/products/*",
+        "https://protealpes.com/produit/*",
+        "https://www.amnutrition.fr/products/*"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
@@ -27,7 +50,17 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "vrai-prix@aurel456.github.io",
-      "strict_min_version": "121.0"
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ],
+        "optional": [
+          "browsingActivity",
+          "websiteContent",
+          "searchTerms"
+        ]
+      }
     }
   }
 }
