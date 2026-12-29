@@ -2,8 +2,8 @@ name: Tests
 
 on:
   push:
-    branches: [main]
-    paths: ['**.py', 'extension/**', 'tests/**', 'requirements*.txt', '.github/workflows/tests.yml']
+    branches: [main, 'migration/cloudflare-d1']
+    paths: ['**.py', 'cloudflare/**', 'extension/**', 'tests/**', 'requirements*.txt', '.github/workflows/tests.yml']
   pull_request:
   workflow_dispatch:
 
@@ -20,3 +20,31 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python -m playwright install --with-deps chromium
       - run: python -m pytest -q
+
+  d1-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python build.py && python d1_export.py
+      - name: Vérifier le double import D1 et les réponses du Worker local
+        run: |
+          npm install --prefix "$RUNNER_TEMP/worker" --no-audit --no-fund wrangler@4.177.0
+          export PATH="$RUNNER_TEMP/worker/node_modules/.bin:$PATH"
+          for pass in 1 2; do
+            wrangler d1 execute DB --local --config cloudflare/wrangler.toml --file exports/d1.sql > /dev/null
+          done
+          wrangler dev --local --config cloudflare/wrangler.toml --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/worker.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          python cloudflare/check.py

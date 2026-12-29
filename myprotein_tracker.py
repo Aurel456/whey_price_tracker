@@ -23,17 +23,15 @@ Particularités MyProtein (cf. AGENTS.md) :
 
 import asyncio
 import json
-import random
 import re
 import sys
 from pathlib import Path
 
 from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
-from playwright_stealth import Stealth
 
 import hsn_tracker as core
 from hsn_tracker import (
-    SiteConfig, USER_AGENTS,
+    SiteConfig,
     append_rows, generate_dashboard, sanity_check_rows, log_error,
     _enrich_row, _parse_num, _parse_size_caps,
 )
@@ -79,9 +77,6 @@ PRODUCTS = [
 ]
 
 PAGE_TIMEOUT = 45_000
-RETRY_ATTEMPTS = 1
-RETRY_DELAY_MS = 2_000
-CONCURRENCY = 3
 
 # Poids dans le nom de variante : "250G", "1KG", "2.5KG", "900G", "500g"…
 WEIGHT_RE = re.compile(r'(\d+(?:[.,]\d+)?)\s*(kg|g)\b', re.IGNORECASE)
@@ -326,38 +321,21 @@ def _parse_mp_nutrition(tables: list, ptype: str) -> dict:
     return out
 
 
-async def dismiss_cookie(page) -> None:
-    for sel in ("#onetrust-accept-btn-handler", "#truste-consent-button",
-                "button[aria-label*='Accept']"):
-        try:
-            await page.click(sel, timeout=2_500)
-            await page.wait_for_timeout(400)
-            return
-        except Exception:
-            continue
-    # Fallback : retire l'overlay
-    try:
-        await page.evaluate("""() => {
-            document.querySelector('#onetrust-consent-sdk')?.remove();
-            document.querySelector('.onetrust-pc-dark-filter')?.remove();
-        }""")
-    except Exception:
-        pass
-
-
 # ── Scraping produit ────────────────────────────────────────────────────────────
 async def scrape_product(page, url: str, ptype: str) -> list:
     results = []
     try:
-        await page.goto(url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT)
+        await core.visit(page, url, PAGE_TIMEOUT)
         try:
             await page.wait_for_selector("h1", timeout=10_000)
         except PlaywrightTimeout:
             pass
-        await dismiss_cookie(page)
+        await core.dismiss_cookie_popup(page, "#onetrust-reject-all-handler")
 
         name = await page.evaluate("document.querySelector('h1')?.innerText?.trim() || ''")
 
+        if core.BLOCKED_NAME_RE.search(name):
+            raise core.MerchantRefused("Accès refusé")
         # Tailles canoniques (boutons de sélection du site) — pour le whey, l'axe
         # est le nb de PORTIONS (15/30/90/150). On lit le texte des boutons SANS
         # cliquer (présents dans le HTML statique) pour écarter de la ld+json les
@@ -433,6 +411,8 @@ async def scrape_product(page, url: str, ptype: str) -> list:
                 f"PXKG-PROT:{row.get('px_kg_proteine','-')}{flag}"
             )
 
+    except core.MerchantRefused:
+        raise
     except PlaywrightTimeout:
         print(f"  Timeout : {url}")
     except Exception as e:
@@ -449,56 +429,15 @@ async def main():
     print(f"{'='*62}")
 
     async with async_playwright() as p:
-        # Même combinaison anti-bot que HSN (--headless=new + stealth + UA rotatif).
-        browser = await p.chromium.launch(
-            headless=False,
-            args=[
-                "--no-sandbox", "--disable-setuid-sandbox",
-                "--headless=new", "--disable-blink-features=AutomationControlled",
-            ],
-        )
-        ua = random.choice(USER_AGENTS)
-        print(f"  user-agent: {ua[:60]}...")
-        context = await browser.new_context(
-            user_agent=ua, locale="fr-FR", timezone_id="Europe/Paris",
-            viewport={"width": 1366, "height": 900},
-        )
-        await Stealth().apply_stealth_async(context)
-        await context.route(
-            "**/*",
-            lambda route: route.abort()
-            if route.request.resource_type in {"image", "font", "media"}
-            else route.continue_(),
-        )
-
-        sem = asyncio.Semaphore(CONCURRENCY)
-        total = len(PRODUCTS)
-
-        async def worker(idx: int, url: str, ptype: str):
-            async with sem:
-                print(f"[{idx:02d}/{total}] {url.rsplit('/', 2)[-2]} ({ptype})")
-                last_err = None
-                for attempt in range(RETRY_ATTEMPTS + 1):
-                    page = await context.new_page()
-                    try:
-                        rows = await scrape_product(page, url, ptype)
-                        if rows:
-                            return rows
-                        last_err = "résultat vide"
-                    except Exception as e:
-                        last_err = repr(e)
-                    finally:
-                        await page.close()
-                    if attempt < RETRY_ATTEMPTS:
-                        print(f"   ↻ retry ({last_err})")
-                        await asyncio.sleep(RETRY_DELAY_MS / 1000)
-                log_error(url, f"Échec après {RETRY_ATTEMPTS + 1} tentative(s) : {last_err}", MP_CFG)
-                return []
-
-        batches = await asyncio.gather(
-            *(worker(i, u, t) for i, (u, t) in enumerate(PRODUCTS, 1))
-        )
-        all_rows = [r for batch in batches for r in batch]
+        browser = await p.chromium.launch()
+        page = await core.catalogue_page(browser)
+        all_rows = []
+        for idx, (url, ptype) in enumerate(PRODUCTS, 1):
+            print(f"[{idx:02d}/{len(PRODUCTS)}] {url.rsplit('/', 2)[-2]} ({ptype})")
+            rows = await scrape_product(page, url, ptype)
+            if not rows:
+                log_error(url, "Aucun format relevé", MP_CFG)
+            all_rows.extend(rows)
         await browser.close()
 
     clean_rows, ok, reason = sanity_check_rows(all_rows, MP_CFG)
@@ -527,4 +466,8 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except core.MerchantRefused as error:
+        print(f"MyProtein · {error}, aucun prix écrit")
+        sys.exit(3)

@@ -21,7 +21,7 @@ Ouvre `docs/guides.html` après `python build.py`. Chaque fichier éditorial `gu
 ## Fonctionnement
 
 1. Parcourt les catégories de whey et protéines pour collecter les URLs produits, plus les listes fixes `OMEGA3_URLS` et `CREATINE_URLS`
-2. Visite chaque produit en parallèle (4 simultanés), récupère :
+2. Visite les produits successivement par marchand et récupère :
    - Déclinaisons (tailles ou nombre de capsules), prix, portions, DDM
    - Valeurs nutritionnelles (whey : per 100g ; oméga/créatine : per dose ou capsule)
    - Profil des 18 acides aminés (whey)
@@ -173,10 +173,8 @@ Paramètres ajustables en haut du script :
 
 | Variable | Défaut | Effet |
 | ------ | --- | --- |
-| `CONCURRENCY` | `4` | Nombre de produits scrapés en parallèle. Baisser à 2-3 si erreurs/timeouts. |
 | `CLICK_WAIT` | `700` | Délai (ms) après sélection d'une taille. À augmenter si certaines tailles renvoient des données vides. |
 | `PAGE_TIMEOUT` | `30000` | Timeout (ms) de chargement d'une page. |
-| `RETRY_ATTEMPTS` | `1` | Nombre de retentatives si un produit échoue (timeout ou résultat vide). |
 | `PROT_MIN_PCT` | `5.0` | Borne basse du sanity check (%). Détecte uniquement les erreurs de parsing (cellule vide, mauvaise unité). NE filtre PAS par catégorie — les Aliments enrichis 30-70% sont légitimes. |
 | `PROT_MAX_PCT` | `95.0` | Borne haute du sanity check (%). Au-dessus : erreur loggée. |
 
@@ -286,10 +284,9 @@ Dans *Settings → Pages*, choisir **GitHub Actions**. Le workflow versionne les
 
 ## Robustesse
 
-- Retry automatique (`RETRY_ATTEMPTS=1`) sur produit qui timeout ou renvoie un résultat vide
 - Sanity check : un produit whey doit avoir entre 5% et 95% de protéines (bornes larges pour ne détecter que les erreurs de parsing — la catégorisation Whey/Aliments enrichis/Autres est gérée séparément), sinon l'erreur est loggée dans `errors.log`
 - Logs détaillés des échecs dans `errors.log` (timestamp + URL + raison)
-- Blocage des ressources inutiles (images, polices, CSS) pour accélérer le scraping
+- Les navigateurs réutilisent les scripts en cache et ignorent les images, polices et médias non nécessaires aux prix. Les feuilles de style restent actives.
 
 ## Miroir Cloudflare Workers
 
@@ -303,3 +300,44 @@ npx wrangler@4.177.0 deploy --dry-run
 Avant la première publication, vérifier la disponibilité du nom `vrai-prix` dans Workers & Pages et le sous-domaine `atilago`. Si le nom change, adapter `wrangler.toml` et les métadonnées de partage dans `build.py`. Pour déployer manuellement avec un compte déjà authentifié, utiliser `npx wrangler@4.177.0 deploy`.
 
 Pour activer le déploiement quotidien sur la branche principale, configurer dans GitHub Actions la variable `CLOUDFLARE_ACCOUNT_ID`, le secret `CLOUDFLARE_API_TOKEN` limité au compte concerné avec le droit d’édition des scripts Workers, puis la variable `DEPLOY_VRAI_PRIX` à `true`. Sans cette activation, les étapes Cloudflare sont ignorées.
+
+## Migration D1 en développement
+
+La collecte reste sur GitHub Actions et les CSV restent la référence. Le Worker de test
+`vrai-prix-d1-dev` possède une configuration séparée dans `cloudflare/wrangler.toml`.
+L’identifiant D1 factice est réservé à l’émulateur. La branche ne publie ni Pages
+ni Worker distant. Depuis la racine du dépôt avec Python 3.12 et Node 24, exécuter :
+
+```bash
+python -m pip install -r requirements.txt
+python build.py
+python d1_export.py
+npx wrangler@4.177.0 d1 execute DB --local --config cloudflare/wrangler.toml --file exports/d1.sql
+npx wrangler@4.177.0 dev --local --config cloudflare/wrangler.toml --ip 127.0.0.1 --port 8787
+```
+
+Dans un autre terminal, `python cloudflare/check.py` compare l’API locale avec
+`docs/api/v1/prices.json` et chaque journée avec `docs/api/v1/history.sqlite`.
+Les routes acceptent GET et HEAD, ainsi que la revalidation par ETag.
+
+- `/api/v1/prices.json` conserve le format v1 de l’extension.
+- `/api/v1/history?site=hsn&date=2026-12-28` fournit les colonnes et les lignes du jour.
+
+Chaque couple marchand et jour est remplacé en une seule écriture si son contenu change.
+Les relevés multiples du même format sont conservés dans l’ordre source. Le catalogue
+est actualisé en dernier. Les fragments SQL intermédiaires sont exclus de la lecture.
+En cas d’interruption, relancer le même import. L’import complet ne supprime pas les
+jours absents de la source. Pour vérifier une suppression historique, repartir d’une
+base locale vide. Après le premier import, `python d1_export.py --since 2026-12-28`
+limite le prochain fichier SQL aux journées à partir de la date incluse et au catalogue.
+
+### Requêtes marchandes
+
+Les neuf catalogues fixes utilisent gzip et les validateurs HTTP proposés par les sites.
+Un GET conditionnel économise le transfert et le traitement de la page si le serveur
+répond 304. Il compte toujours comme une requête. Le cache local `.cache/vraiprix/`
+contient les offres extraites et les validateurs, sans page brute ni cookies. La CI
+change de clé lorsque le code Python change. Une réponse 403, 429 ou une erreur
+réseau ne permet jamais de réutiliser un prix en cache comme prix du jour.
+HSN et MyProtein ont chacun une seule navigation à la fois et arrêtent le relevé
+sur refus d’accès. Une indisponibilité persistante nécessite une source autorisée.

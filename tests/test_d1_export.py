@@ -1,0 +1,51 @@
+import json
+import sqlite3
+from datetime import date
+
+import pytest
+
+from d1_export import export
+
+
+def prepare(tmp_path):
+    with sqlite3.connect(tmp_path / "history.sqlite") as db:
+        db.execute("CREATE TABLE prices(site TEXT, Date TEXT, Produit TEXT, prix REAL)")
+        db.executemany("INSERT INTO prices VALUES(?,?,?,?)", [
+            ("hsn", "2026-01-01", "L'isolat", 20),
+            ("hsn", "2026-01-01", "L'isolat", 21),
+            ("hsn", "2026-01-02", None, None),
+        ])
+    body = json.dumps(dict(version=1, sites={"hsn": {"lastScrape": "2026-01-02"}},
+                           products=["Café d'été 🍫" * 8000]), ensure_ascii=False)
+    (tmp_path / "prices.json").write_text(body, encoding="utf-8")
+    return body
+
+
+def test_repeated_import_preserves_catalog_and_history(tmp_path):
+    body = prepare(tmp_path)
+    out = tmp_path / "test.sql"
+    assert export(tmp_path, out) == 3
+    sql = out.read_text(encoding="utf-8")
+    assert max(len(line.encode()) for line in sql.splitlines()) < 100000
+    with sqlite3.connect(":memory:") as db:
+        for _ in range(2):
+            db.executescript(sql)
+        assert db.execute("SELECT COUNT(*) FROM vp_fragments").fetchone()[0] == 0
+        assert db.execute("SELECT body FROM vp_documents WHERE site='_api'").fetchone()[0] == body
+        assert db.execute("SELECT sum(rows_count) FROM vp_documents WHERE site='hsn'").fetchone()[0] == 3
+        first = db.execute("SELECT body FROM vp_documents WHERE day='2026-01-01'").fetchone()[0]
+        assert [r[-1] for r in json.loads(first)["rows"]] == [20, 21]
+        with sqlite3.connect(tmp_path / "history.sqlite") as src:
+            src.execute("UPDATE prices SET prix=23 WHERE Date='2026-01-02'")
+        assert export(tmp_path, out, date(2026, 1, 2)) == 1
+        db.executescript(out.read_text(encoding="utf-8"))
+        assert db.execute("SELECT body FROM vp_documents WHERE day='2026-01-01'").fetchone()[0] == first
+        assert db.execute("SELECT json_extract(body, '$.rows[0][3]') FROM vp_documents WHERE day='2026-01-02'").fetchone()[0] == 23
+
+
+def test_refuse_unmatched_build(tmp_path):
+    prepare(tmp_path)
+    with sqlite3.connect(tmp_path / "history.sqlite") as db:
+        db.execute("DELETE FROM prices WHERE Date='2026-01-02'")
+    with pytest.raises(ValueError, match="divergent"):
+        export(tmp_path, tmp_path / "test.sql")

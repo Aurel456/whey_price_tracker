@@ -15,7 +15,6 @@ import asyncio
 import csv
 import json
 import os
-import random
 import re
 import sys
 from collections import defaultdict
@@ -24,7 +23,6 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
-from playwright_stealth import Stealth
 
 import theme
 import guides
@@ -112,8 +110,6 @@ def _share_meta(title: str, description: str, page: str) -> str:
 # gérée par _detect_category — ce check ne doit PAS filtrer par catégorie.
 PROT_MIN_PCT = 5.0
 PROT_MAX_PCT = 95.0
-RETRY_ATTEMPTS = 1     # nb de retentatives en cas d'échec scraping
-RETRY_DELAY_MS = 2_000
 
 CATEGORY_URLS = [
     "https://www.hsnstore.fr/nutrition-sportive/proteines/whey",
@@ -149,19 +145,10 @@ CREATINE_URLS = [
 
 PAGE_TIMEOUT = 30_000
 CLICK_WAIT   = 700
-# Concurrence baissée de 4→2 : Cloudflare a commencé à bloquer les pages produit
-# vers le 2026-05-08 avec 4 workers parallèles. À 2, on reste sous le radar.
-CONCURRENCY  = 4
-
-# User-agents réalistes (Chrome/Firefox/Safari récents desktop). Rotation aléatoire
-# par session pour éviter le pattern "même UA sur N requêtes" qui aide la détection.
-USER_AGENTS = [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_2) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15",
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36",
-]
+# Les ressources communes restent en cache dans le contexte du marchand.
+# Ne pas utiliser context.route(), qui désactive le cache HTTP de Chromium.
+SKIP_EXTENSIONS = ("avif", "gif", "ico", "jpeg", "jpg", "png", "webp", "svg",
+                   "woff", "woff2", "ttf", "otf", "mp3", "mp4", "webm", "mov")
 
 PORT_RE = re.compile(
     r'(?:DDM:\s*([\d/]+)\s*\|)?\s*PORT\.:\s*(\d+)'
@@ -907,22 +894,52 @@ def _compute_protein_costs(px_kg, prot_per_100g, leucine_mg_per_100g=None):
     return px_kg_prot, cout_30g, cout_3g_leu
 
 
-async def dismiss_cookie_popup(page) -> None:
+class MerchantRefused(Exception):
+    """Suspend le relevé entier du marchand sans écrire de données partielles."""
+
+
+async def catalogue_page(browser):
+    context = await browser.new_context(
+        user_agent="VraiPrix/1.0 (+https://vrai-prix.atilago.workers.dev/)",
+        locale="fr-FR", timezone_id="Europe/Paris",
+        viewport={"width": 1366, "height": 900}, service_workers="block",
+    )
+    page = await context.new_page()
+    session = await context.new_cdp_session(page)
+    await session.send("Network.enable")
+    await session.send("Network.setBlockedURLs", {
+        "urls": [f"*.{ext}{suffix}" for ext in SKIP_EXTENSIONS for suffix in ("", "?*")]
+    })
+    return page
+
+
+async def visit(page, url, timeout):
+    # Une seule navigation à la fois, au moins une seconde entre deux fiches.
+    if page.url != "about:blank":
+        await asyncio.sleep(1)
+    response = await page.goto(url, wait_until="domcontentloaded", timeout=timeout)
+    if response and response.status in (403, 429):
+        raise MerchantRefused(f"HTTP {response.status}")
+    if not response or not response.ok:
+        raise ValueError(f"Navigation HTTP {response.status if response else 'sans réponse'}")
+    if BLOCKED_NAME_RE.search(await page.title()):
+        raise MerchantRefused("Accès refusé")
+
+
+async def dismiss_cookie_popup(page, selector="#didomi-notice-disagree-button") -> None:
+    """Refuser les cookies facultatifs lorsque le marchand propose ce choix."""
     try:
-        await page.click('#didomi-notice-agree-button', timeout=3_000)
-        await page.wait_for_timeout(600)
-    except Exception:
-        await page.evaluate("""() => {
-            document.getElementById('didomi-host')?.remove();
-            document.querySelector('.didomi-popup-backdrop')?.remove();
-        }""")
+        if await page.is_visible(selector):
+            await page.click(selector, timeout=1_500)
+    except PlaywrightTimeout:
+        pass
 
 
 async def get_product_urls(page, category_urls: list) -> list:
     seen, urls = set(), []
     for cat_url in category_urls:
         try:
-            await page.goto(cat_url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT)
+            await visit(page, cat_url, PAGE_TIMEOUT)
             try:
                 await page.wait_for_selector('a.product-item-link, .product-item-info a', timeout=8_000)
             except PlaywrightTimeout:
@@ -933,19 +950,22 @@ async def get_product_urls(page, category_urls: list) -> list:
             links = await page.evaluate("""() =>
                 Array.from(document.querySelectorAll('a.product-item-link, .product-item-info a'))
                     .map(a => a.href)
+                    .filter(h => h.startsWith("https://www.hsnstore.fr/"))
                     .filter(h => h.includes('/marques/') ||
                                  (h.includes('/proteines/') && h.split('/').length > 5))
             """)
             added = 0
             for link in links:
-                clean = link.split("?")[0].rstrip("/")
+                clean = link.split("?")[0].split("#")[0].rstrip("/")
                 if clean not in seen:
                     seen.add(clean)
-                    urls.append(link.split("?")[0])
+                    urls.append(clean)
                     added += 1
             print(f"  {cat_url.split('fr/')[-1]:50} +{added}")
+        except MerchantRefused:
+            raise
         except Exception as e:
-            print(f"  Erreur {cat_url}: {e}")
+            print(f"  Erreur catégorie : {type(e).__name__}")
     return urls
 
 
@@ -1099,7 +1119,7 @@ _STOCK_CHECK_JS = r"""() => {
 async def scrape_product(page, url: str) -> list:
     results = []
     try:
-        await page.goto(url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT)
+        await visit(page, url, PAGE_TIMEOUT)
         try:
             await page.wait_for_selector('h1', timeout=10_000)
         except PlaywrightTimeout:
@@ -1111,6 +1131,8 @@ async def scrape_product(page, url: str) -> list:
             "?.innerText?.trim() || document.querySelector('h1')?.innerText?.trim() || ''"
         )
 
+        if BLOCKED_NAME_RE.search(name):
+            raise MerchantRefused("Accès refusé")
         html = await page.content()
         spconfig = extract_spconfig(html)
         option_price_map = build_option_price_map(spconfig) if spconfig else {}
@@ -1253,6 +1275,8 @@ async def scrape_product(page, url: str) -> list:
                 f"PX/KG-PROT:{row.get('px_kg_proteine','?')}{stock_flag}"
             )
 
+    except MerchantRefused:
+        raise
     except PlaywrightTimeout:
         print(f"  Timeout : {url}")
     except Exception as e:
@@ -3722,8 +3746,7 @@ def health_report(sites: list, today: str = None) -> tuple:
 # Cause racine : Cloudflare peut bloquer le scrape en cours d'exécution, ce qui
 # produit des rows avec `name="Sorry, you have been blocked"` et `price=None`.
 # Sans check, ces rows sont appendées et committées comme si c'était un snapshot
-# valide — créant 10 commits vides du 2026-05-08 au 2026-05-17 (incident résolu
-# avec --headless=new + stealth).
+# valide — créant 10 commits vides du 2026-05-08 au 2026-05-17.
 #
 # Le check filtre ces rows AVANT append_rows, puis compare le nb de produits
 # uniques avec la dernière date connue. Si chute > 50% → exit non-zéro pour
@@ -3801,41 +3824,8 @@ async def main():
     print(f"{'='*62}")
 
     async with async_playwright() as p:
-        # IMPORTANT : Cloudflare a commencé à bloquer le scraping vers le 2026-05-08.
-        # Le mode headless legacy (`headless=True`) est détecté immédiatement (HTTP 403
-        # "Sorry, you have been blocked"). La combinaison qui passe :
-        #   - `--headless=new`     : nouveau renderer headless Chrome (signature similaire au mode visible)
-        #   - playwright-stealth   : patch les fingerprints classiques (navigator.webdriver, etc.)
-        #   - UA rotatif réaliste  : évite le pattern "même UA sur N requêtes"
-        # Ce qui NE marche PAS (testé) : stealth seul, warmup via la home,
-        # baisser la concurrence seule. Le mode headless est le facteur déterminant.
-        browser = await p.chromium.launch(
-            headless=False,  # `False` ici car on passe `--headless=new` en arg Chrome.
-            args=[
-                "--no-sandbox",
-                "--disable-setuid-sandbox",
-                "--headless=new",
-                "--disable-blink-features=AutomationControlled",
-            ],
-        )
-        ua = random.choice(USER_AGENTS)
-        print(f"  user-agent: {ua[:60]}...")
-        context = await browser.new_context(
-            user_agent=ua,
-            locale="fr-FR",
-            timezone_id="Europe/Paris",
-            viewport={"width": 1366, "height": 900},
-        )
-        await Stealth().apply_stealth_async(context)
-        # Bloque les ressources inutiles pour aller plus vite
-        await context.route(
-            "**/*",
-            lambda route: route.abort()
-            if route.request.resource_type in {"image", "font", "media"}
-            else route.continue_(),
-        )
-        page = await context.new_page()
-
+        browser = await p.chromium.launch()
+        page = await catalogue_page(browser)
         print("\nCollecte des URLs produits...")
         product_urls = await get_product_urls(page, CATEGORY_URLS)
         # Inclure les URLs supplémentaires + oméga-3 + créatine (déduplication)
@@ -3845,38 +3835,13 @@ async def main():
                 product_urls.append(u)
                 seen.add(u.split("?")[0].rstrip("/"))
         print(f"\n  {len(product_urls)} produits uniques\n")
-        await page.close()
-
-        sem = asyncio.Semaphore(CONCURRENCY)
-        total = len(product_urls)
-
-        async def worker(idx: int, url: str):
-            async with sem:
-                short = url.split("/")[-1]
-                print(f"[{idx:02d}/{total}] {short}")
-                last_err = None
-                for attempt in range(RETRY_ATTEMPTS + 1):
-                    worker_page = await context.new_page()
-                    try:
-                        rows = await scrape_product(worker_page, url)
-                        if rows:
-                            return rows
-                        last_err = "résultat vide"
-                    except Exception as e:
-                        last_err = repr(e)
-                    finally:
-                        await worker_page.close()
-                    if attempt < RETRY_ATTEMPTS:
-                        print(f"   ↻ retry {short} ({last_err})")
-                        await asyncio.sleep(RETRY_DELAY_MS / 1000)
-                log_error(url, f"Échec après {RETRY_ATTEMPTS + 1} tentative(s) : {last_err}")
-                return []
-
-        batches = await asyncio.gather(
-            *(worker(i, u) for i, u in enumerate(product_urls, 1))
-        )
-        all_rows = [r for batch in batches for r in batch]
-
+        all_rows = []
+        for idx, url in enumerate(product_urls, 1):
+            print(f"[{idx:02d}/{len(product_urls)}] {url.split('/')[-1]}")
+            rows = await scrape_product(page, url)
+            if not rows:
+                log_error(url, "Aucun format relevé")
+            all_rows.extend(rows)
         await browser.close()
 
     # ── Sanity check : filtre les rows blocked + valide vs la veille ────────
@@ -3905,4 +3870,8 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except MerchantRefused as error:
+        print(f"HSN · {error}, aucun prix écrit")
+        sys.exit(3)

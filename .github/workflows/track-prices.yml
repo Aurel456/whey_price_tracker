@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   track:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -52,6 +53,15 @@ jobs:
       - name: Install Playwright Chromium
         if: github.event_name != 'push'
         run: python -m playwright install --with-deps chromium
+
+      - name: Cache des offres publiques à revalider
+        if: github.event_name != 'push'
+        uses: actions/cache@v6.1.0
+        with:
+          path: .cache/vraiprix
+          key: catalogues-v1-${{ hashFiles('*.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            catalogues-v1-${{ hashFiles('*.py') }}-
 
       - name: Run trackers (onze marchands)
         id: track
