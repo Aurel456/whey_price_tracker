@@ -1,10 +1,9 @@
 """Offres de la marque Decathlon sur les fiches publiques françaises."""
 from html import unescape
 import re
-import subprocess
-import time
 
 import hsn_tracker as core
+import public_prices
 from merchants_tracker import config, products
 
 DECATHLON = config("Decathlon", "www.decathlon.fr")
@@ -67,27 +66,13 @@ def parse(source, path):
     }, "whey")
 
 
+def catalogues():
+    return {DECATHLON: {BASE + path: (lambda source, path=path: [parse(source, path)])
+                        for path in PAGES}}
+
+
 def main():
-    rows = []
-    for i, path in enumerate(PAGES):
-        if i:
-            time.sleep(1)
-        try:
-            source = subprocess.check_output(
-                ["curl", "-fsSL", "--max-time", "25", BASE + path], encoding="utf-8")
-            row = parse(source, path)
-            print(row["name"], row["size"], row["price"], "EUR")
-            rows.append(row)
-        except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
-            print(path, error)
-            if isinstance(error, subprocess.CalledProcessError) and error.returncode == 22:
-                break
-    clean, ok, reason = core.sanity_check_rows(rows, DECATHLON)
-    if not ok:
-        print(reason)
-        return 1
-    core.append_rows(clean, DECATHLON)
-    return int(len(clean) != len(PAGES))
+    return public_prices.run(catalogues())
 
 
 if __name__ == "__main__":

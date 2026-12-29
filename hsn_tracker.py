@@ -672,7 +672,7 @@ WHEY_TYPE_LABELS = {
     "hydrolysat":  "Hydrolysat",
     "isolat":      "Isolat",
     "concentre":   "Concentré",
-    "native":      "Native (lait cru)",
+    "native":      "Native",
     "caseine":     "Caséine",
     "vegetal":     "Végétal",
     "mix":         "Mix protéines",
@@ -705,6 +705,17 @@ def _detect_sweeteners(ingredients: str, name: str) -> list:
         elif "sans édulcorant" in name_l or "sans edulcorant" in name_l:
             out.append("sans_edulcorant")
     return out
+
+
+# La marque identifie cette fiche comme « Whey Isolate Native » dans son
+# catalogue. Conserver le nom court du CSV, clé de l’historique par parfum.
+RAPTOR_NATIVE_URL = "https://raptornutrition.fr/products/whey-isolate-lait-francais"
+
+
+def _product_whey_types(ingredients, name, url):
+    if url.partition("?")[0].rstrip("/") == RAPTOR_NATIVE_URL:
+        name = f"{name} Whey Isolate Native"
+    return _detect_whey_type(ingredients, name)
 
 
 def _detect_whey_type(ingredients: str, name: str) -> list:
@@ -1397,7 +1408,7 @@ def generate_dashboard(rows=None, cfg: "SiteConfig" = HSN_CFG):
         ptype = str(r.get("Type produit") or _detect_product_type(url))
         if ptype == "whey":
             sweeteners = _detect_sweeteners(ingr, produit)
-            whey_types = _detect_whey_type(ingr, produit)
+            whey_types = _product_whey_types(ingr, produit, url)
             type_tags = []
         elif ptype == "omega3":
             sweeteners, whey_types = [], []
@@ -2832,7 +2843,7 @@ def _recommendation_data(rows: list) -> list:
         ingr = r.get("Ingrédients") or ""
         if ptype == "whey":
             sweeteners = _detect_sweeteners(ingr, prod)
-            whey_types = _detect_whey_type(ingr, prod)
+            whey_types = _product_whey_types(ingr, prod, url)
             type_tags = []
         elif ptype == "omega3":
             sweeteners, whey_types = [], []
@@ -3347,11 +3358,12 @@ def generate_comparatif(sites: list) -> None:
         return
 
     all_dates = sorted({d for s in snaps for d in s["dates"]})
+    reference = date.today().isoformat()
     today_str = date.fromisoformat(all_dates[-1]).strftime("%d/%m/%Y")
     # Ne pas présenter un ancien stock ou un stock inconnu comme disponible.
     for snap in snaps:
         snap["items"] = [it for it in snap["items"]
-                         if it["date"] == all_dates[-1] and (it["en_stock"] is True or it["limited"])]
+                         if it["date"] == reference and (it["en_stock"] is True or it["limited"])]
         snap["n_produits"] = len({it["produit"] for it in snap["items"]})
     tot_produits = sum(s["n_produits"] for s in snaps)
     tot_releves  = sum(s["n_releves"] for s in snaps)
@@ -3620,6 +3632,7 @@ def generate_api(sites: list) -> Path:
             })
             offer = {
                 "size": it["taille"], "price": it["prix"], "metric": metric,
+                "stale": it["date"] != today,
                 "limited": it["limited"] and it["date"] == today,
                 "inStock": it.get("en_stock") is True and it["date"] == today, "date": pts[-1][0],
                 "rank": None, "of": None, **_price_stats(pts, today),

@@ -60,3 +60,22 @@ def test_limited_ranked_without_claiming_stock(tmp_path, monkeypatch):
     assert sizes["Whey"]["rank"] == 1 and sizes["Whey"]["limited"]
     assert not sizes["Whey"]["inStock"]
     assert sizes["Rupture"]["rank"] is None
+
+
+def test_raptor_native_all_flavours(tmp_path, monkeypatch):
+    core = kr.core
+    monkeypatch.setattr(core, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(core, "DOCS_DIR", tmp_path)
+    rows = [kr.row(f"Whey! Isolate · {flavour}", "750g", 49.99,
+                   f"{kr.RAPTOR_URL}?variant={i}", i == 0, 83)
+            for i, flavour in enumerate(["Vanille", "Chocolat", "Caramel beurre salé"])]
+    core.append_rows(rows, kr.RAPTOR)
+    products = json.loads(core.generate_api([kr.RAPTOR]).read_text(encoding="utf-8"))["products"]
+    assert len(products) == 3
+    for p in products:
+        assert p["family"] == "whey:superieure"
+        assert "native" in p["tags"] and "isolat_cfm" not in p["tags"]
+    vanilla, = core._site_snapshot(kr.RAPTOR)["items"]
+    assert vanilla["produit"] == "Whey! Isolate · Vanille" and vanilla["prot"] == 83
+    assert core._whey_tier(core._product_whey_types("", vanilla["produit"],
+                                                    kr.RAPTOR_URL + "-autre")) == "basique"

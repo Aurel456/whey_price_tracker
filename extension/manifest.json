@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Vrai prix — whey, créatine, oméga-3",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Compare les prix de protéines, créatine et oméga-3 chez 11 marchands. Coût réel, historique, classement et ventes limitées KRC.",
   "permissions": [
     "storage"

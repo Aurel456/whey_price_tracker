@@ -3,9 +3,9 @@ from datetime import date
 import html
 import json
 import re
-from urllib.request import Request, urlopen
 
 import hsn_tracker as core
+import public_prices
 
 
 def config(name, domain):
@@ -106,29 +106,13 @@ def parse(source, cfg, path):
     return list(rows.values())
 
 
+def catalogues():
+    return {cfg: {page_url(cfg, path): (lambda source, cfg=cfg, path=path: parse(source, cfg, path))
+                  for path in paths} for cfg, paths in PAGES.items()}
+
+
 def main():
-    failed = False
-    for cfg, paths in PAGES.items():
-        rows = []
-        for path in paths:
-            try:
-                request = Request(page_url(cfg, path), headers={"User-Agent": "VraiPrix/1.0"})
-                with urlopen(request, timeout=25) as response:
-                    found = parse(response.read().decode("utf-8"), cfg, path)
-                if not found:
-                    raise ValueError("Aucune offre exploitable")
-                print(path, len(found))
-                rows.extend(found)
-            except (OSError, ValueError, KeyError, TypeError) as error:
-                print(path, error)
-                failed = True
-        clean, ok, reason = core.sanity_check_rows(rows, cfg)
-        if ok:
-            core.append_rows(clean, cfg)
-        else:
-            print(cfg.brand, reason)
-            failed = True
-    return int(failed)
+    return public_prices.run(catalogues())
 
 
 if __name__ == "__main__":

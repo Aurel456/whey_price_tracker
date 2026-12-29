@@ -48,7 +48,7 @@ def test_http_403_no_write(monkeypatch, tmp_path):
     def refuse(args, **kwargs):
         return CompletedProcess(args, 0, stdout=b"Forbidden\n403")
 
-    monkeypatch.setattr(np.subprocess, "run", refuse)
+    monkeypatch.setattr(np.public_prices.subprocess, "run", refuse)
     assert np.main() == 3
     assert not np.NP_CFG.prices_path.exists()
 
@@ -57,11 +57,11 @@ def test_http_403_no_write(monkeypatch, tmp_path):
 def test_nutripure_freshness(monkeypatch, age, count, exit_code):
     from datetime import date, timedelta
     import build
-    monkeypatch.setenv("NP_EXIT", "3")
+    monkeypatch.setenv("REFUSED", "nutripure:403")
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(build, "SITES", [build.NP_CFG])
     day = (date.today() - timedelta(days=age)).isoformat()
     rows = [{"Date": day, "URL": f"https://www.nutripure.fr/fr/{path}.html", "Prix (€)": 15}
-            for path in list(build.NP_PAGES.values())[:count]]
+            for path in list(build.nutripure_tracker.PAGES.values())[:count]]
     monkeypatch.setattr(build.core, "load_rows", lambda cfg: rows)
     assert build.health() == exit_code

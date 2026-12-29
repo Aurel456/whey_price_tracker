@@ -2,10 +2,9 @@
 from html import unescape
 import json
 import re
-import time
-from urllib.request import Request, urlopen
 
 import hsn_tracker as core
+import public_prices
 
 
 def config(slug, brand, domain):
@@ -22,9 +21,9 @@ BLURBS = {
     KRC.brand: "KRC mise sur la vente directe et la fabrication ou le conditionnement en Alsace "
                "pour proposer des tarifs compétitifs. Les commandes rouvrent à midi, heure de Paris, et ferment dès que la capacité du jour est atteinte. Les formats disponibles restent classés avec la mention « Vente limitée ».",
     RAPTOR.brand: "Raptor revendique une fabrication française et du lait 100 % français pour "
-                  "sa whey. Les teneurs sont relevées par parfum sur la fiche du produit.",
+                  "son isolat de whey native. Les teneurs sont relevées par parfum sur la fiche du produit.",
 }
-RAPTOR_URL = "https://raptornutrition.fr/products/whey-isolate-lait-francais"
+RAPTOR_URL = core.RAPTOR_NATIVE_URL
 KRC_ROOT = "https://www.krc-nutrition.com/accueil/"
 # Valeurs pour 100 g de poudre vendue, vérifiées sur les étiquettes PDF du 28/12/2026.
 # Exiger la même variante et la même étiquette pour éviter de reporter la teneur
@@ -103,27 +102,14 @@ def parse_raptor(source):
     raise ValueError("Produit Raptor introuvable")
 
 
+def catalogues():
+    return {KRC: {KRC_ROOT + slug: (lambda source, slug=slug: parse_krc(source, slug))
+                  for slug in KRC_LABELS},
+            RAPTOR: {RAPTOR_URL: parse_raptor}}
+
+
 def main():
-    failed = False
-    for cfg in SITES:
-        try:
-            rows = []
-            for slug in KRC_LABELS if cfg == KRC else [""]:
-                url = KRC_ROOT + slug if cfg == KRC else RAPTOR_URL
-                if rows:
-                    time.sleep(1)
-                with urlopen(Request(url, headers={"User-Agent": "VraiPrix/1.0"}), timeout=25) as response:
-                    source = response.read().decode("utf-8")
-                rows.extend(parse_krc(source, slug) if cfg == KRC else parse_raptor(source))
-            clean, ok, reason = core.sanity_check_rows(rows, cfg)
-            if not ok:
-                raise ValueError(reason)
-            core.append_rows(clean, cfg)
-            print(cfg.brand, len(clean), "formats relevés")
-        except (OSError, KeyError, ValueError, TypeError) as error:
-            print(url, error)
-            failed = True
-    return int(failed)
+    return public_prices.run(catalogues())
 
 
 if __name__ == "__main__":

@@ -167,13 +167,13 @@
     render();
   };
   function pick(id, matches) {
-    const best = offers.filter(o=>o.kind==='whey' && matches(clean(o.name))).sort((a,b)=>a.cost-b.cost)[0];
+    const best = offers.filter(o=>o.kind==='whey' && matches(clean(o.name), o)).sort((a,b)=>a.cost-b.cost)[0];
     byId(id).innerHTML = best
       ? '<a href="'+esc(best.url)+'" target="_blank" rel="noopener">'+esc(best.brand)+limitedBadge(best)+' · '+esc(best.name)+' · '+esc(best.size)+' ↗</a><strong>'+euro(best.cost*.03)+' / 30 g de protéines</strong><small>Meilleur coût du jour pour ce type · '+day(best.date)+'</small>'
       : 'Aucun format correspondant en stock au dernier relevé.';
   }
   pick('soy-pick', name=>name.includes('soja') && name.includes('isolat'));
-  pick('native-pick', name=>name.includes('nativ') && name.includes('isolat') && name.includes('whey'));
+  pick('native-pick', (name,o)=>o.native && name.includes('isolat') && name.includes('whey'));
   vendor.add(new Option('Tous les marchands',''));
   for (const name of new Set(offers.map(o=>o.brand))) vendor.add(new Option(name,name));
   for (const b of buttons) {

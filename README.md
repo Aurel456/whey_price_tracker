@@ -84,11 +84,13 @@ KRC rouvre les commandes à midi et les suspend lorsque la capacité quotidienne
 
 `.github/workflows/track-prices.yml`, tous les jours à 12 h 03 (heure de Paris) :
 
-1. lance les trackers en parallèle ;
+1. lance HSN et MyProtein en parallèle avec les neuf catalogues fixes, parcourus successivement par `python build.py --catalogues`
 2. `python build.py` reconstruit `docs/` ;
 3. committe `data/` ;
 4. publie `docs/` sur GitHub Pages (source « GitHub Actions » dans Settings → Pages) ;
-5. **fait échouer le run, et donc t'envoie un email**, si un tracker a planté, si un site n'a rien relevé ou s'il a relevé moins de 75 % de sa médiane sur 7 jours. Le bilan s'affiche en tête du run.
+5. signale les erreurs de collecte et les chutes anormales de couverture dans le bilan GitHub.
+
+Pour les neuf catalogues fixes, un refus HTTP 403 ou 429 arrête le relevé du marchand. Les fiches partielles ne sont pas enregistrées et aucune relance automatique ne vise ce domaine pendant cette exécution. Le bilan signale un avertissement si toutes les fiches attendues ont un prix sur une même journée, aujourd’hui ou hier. Sinon, le contrôle échoue. Une erreur de lecture reste bloquante pour le bilan. Les prix de la veille ne sont jamais recopiés au jour courant. Les annotations ne reproduisent pas les journaux bruts.
 
 Un push qui modifie le code de génération republie le site sans re-scraper. `tests.yml` lance pytest à chaque push.
 

@@ -3,10 +3,9 @@ import json
 import re
 from datetime import date
 from html import unescape
-from time import sleep
-from urllib.request import Request, urlopen
 
 import hsn_tracker as core
+import public_prices
 from merchants_tracker import products
 
 
@@ -128,29 +127,13 @@ def parse(source, cfg, slug):
     raise ValueError("Fiche absente ou variantes ambiguës")
 
 
+def catalogues():
+    return {cfg: {page_url(cfg, slug): (lambda source, cfg=cfg, slug=slug: parse(source, cfg, slug))
+                  for slug in PAGES[cfg]} for cfg in SITES}
+
+
 def main():
-    failed = False
-    for cfg in SITES:
-        rows = []
-        for i, slug in enumerate(PAGES[cfg]):
-            if i:
-                sleep(1)
-            url = page_url(cfg, slug)
-            try:
-                with urlopen(Request(url, headers={"User-Agent": "VraiPrix/1.0"}), timeout=25) as response:
-                    found = parse(response.read().decode("utf-8"), cfg, slug)
-                rows.extend(found)
-                print(url, len(found), "formats")
-            except (OSError, KeyError, TypeError, ValueError) as error:
-                print(url, error)
-                failed = True
-        clean, ok, reason = core.sanity_check_rows(rows, cfg)
-        if ok:
-            core.append_rows(clean, cfg)
-        else:
-            print(cfg.brand, reason)
-            failed = True
-    return int(failed)
+    return public_prices.run(catalogues())
 
 
 if __name__ == "__main__":

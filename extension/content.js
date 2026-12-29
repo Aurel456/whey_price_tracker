@@ -173,6 +173,7 @@
 
   // Où se situe un prix par rapport à l'historique de CETTE taille.
   function priceStatus(s, price = s.price) {
+    if (s.stale) return ['Non actualisé · ' + frDate(s.date), 'muted'];
     if (s.limited) return ['Vente limitée · 12 h', 'warn'];
     if (!s.inStock && price === s.price) return ['Rupture', 'muted'];
     const eps = 1e-9;
@@ -511,7 +512,7 @@
       if (filters.type === 'whey' && filters.family !== 'all' && p.family !== filters.family) continue;
       if (filters.type === 'whey' && filters.noSweet && !p.tags.includes('sans_edulcorant')) continue;
       for (const s of p.sizes) {
-        if (s.metric == null || (filters.inStock && !s.inStock && !s.limited)) continue;
+        if (s.stale || s.metric == null || (filters.inStock && !s.inStock && !s.limited)) continue;
         if (budget > 0 && s.price > budget) continue;
         out.push({ p, s });
       }

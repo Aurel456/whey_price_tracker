@@ -8,6 +8,7 @@ docs/ entièrement depuis data/ — aucun scraping.
 Usage:
     python build.py            # toutes les pages + l'API JSON de l'extension
     python build.py --cloudflare  # Worker statique dans cloudflare-dist/
+    python build.py --catalogues  # collecte des neuf catalogues fixes
     python build.py --health   # bilan des relevés du jour, exit 1 si anomalie
     python build.py --excel    # exporte l'historique de chaque site en .xlsx (exports/)
 """
@@ -18,19 +19,22 @@ import sys
 
 import guides
 import merchants_tracker
+import nutripure_tracker
+import public_prices
 import decathlon_tracker
 import krc_raptor
 import protealpes_am
 import hsn_tracker as core
 import myprotein_tracker as mp
 
-from nutripure_tracker import NP_CFG, PAGES as NP_PAGES
+from nutripure_tracker import NP_CFG
 from history_export import export_history
 
-SITES = [core.HSN_CFG, mp.MP_CFG, NP_CFG, *merchants_tracker.PAGES]
-for tracker in (decathlon_tracker, krc_raptor, protealpes_am):
-    SITES.extend(tracker.SITES)
-    core.SITE_BLURBS.update(tracker.BLURBS)
+CATALOGUES = {}
+for tracker in (krc_raptor, nutripure_tracker, merchants_tracker, decathlon_tracker, protealpes_am):
+    CATALOGUES.update(tracker.catalogues())
+    core.SITE_BLURBS.update(getattr(tracker, "BLURBS", {}))
+SITES = [core.HSN_CFG, mp.MP_CFG, *CATALOGUES]
 
 
 def build_site() -> None:
@@ -43,19 +47,22 @@ def build_site() -> None:
 
 
 def health() -> int:
-    refused = os.environ.get("NP_EXIT") == "3"
-    ok, lines = core.health_report([cfg for cfg in SITES if not refused or cfg != NP_CFG])
-    if refused:
-        today = date.today()
-        expected = {f"https://www.nutripure.fr/fr/{path}.html" for path in NP_PAGES.values()}
-        rows = core.load_rows(NP_CFG)
+    refused = dict(entry.split(":", 1) for entry in os.getenv("REFUSED", "").split())
+    blocked = {cfg: refused[cfg.slug] for cfg in SITES
+               if cfg in CATALOGUES and refused.get(cfg.slug) in ("403", "429")}
+    ok, lines = core.health_report([cfg for cfg in SITES if cfg not in blocked])
+    today = date.today()
+    for cfg, code in blocked.items():
+        expected = {url.rstrip("/") for url in CATALOGUES[cfg]}
+        rows = core.load_rows(cfg)
         for day in (today, today - timedelta(days=1)):
-            urls = {r["URL"] for r in rows if r["Date"] == day.isoformat() and (r["Prix (€)"] or 0) > 0}
+            urls = {r["URL"].partition("?")[0].rstrip("/") for r in rows
+                    if r["Date"] == day.isoformat() and r["URL"] and (r["Prix (€)"] or 0) > 0}
             if expected <= urls:
-                lines.append(f"| Nutripure | — | — | ⚠️ HTTP 403, relevé complet du {day} conservé |")
+                lines.append(f"| {cfg.brand} | — | — | ⚠️ HTTP {code}, dernières fiches du {day} |")
                 break
         else:
-            lines.append("| Nutripure | — | — | ❌ HTTP 403, aucun relevé complet aujourd’hui ou hier |")
+            lines.append(f"| {cfg.brand} | — | — | ❌ HTTP {code}, fiches incomplètes ou trop anciennes |")
             ok = False
     report = "\n".join(["### Relevés du jour", "", *lines, ""])
     print(report)
@@ -69,6 +76,8 @@ def health() -> int:
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
+    if "--catalogues" in sys.argv:
+        sys.exit(public_prices.run(CATALOGUES))
     if "--cloudflare" in sys.argv:
         core.DOCS_DIR = core.ROOT_DIR / "cloudflare-dist"
         core.PAGES_URL = "https://vrai-prix.atilago.workers.dev/"

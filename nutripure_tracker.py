@@ -2,12 +2,11 @@
 import json
 import math
 import re
-import time
 from html import unescape
 from pathlib import Path
-import subprocess
 
 import hsn_tracker as core
+import public_prices
 
 NP_CFG = core.SiteConfig(
     name="Nutripure", brand="Nutripure", site_domain="nutripure.fr", slug="nutripure",
@@ -71,26 +70,14 @@ def parse_product(source, kind):
     return core._enrich_row(row, {"nutrition": nutrition}, kind)
 
 
+def catalogues():
+    return {NP_CFG: {f"https://www.nutripure.fr/fr/{path}.html":
+                     (lambda source, kind=kind: [parse_product(source, kind)])
+                     for kind, path in PAGES.items()}}
+
+
 def main():
-    rows = []
-    for kind, path in PAGES.items():
-        if rows:
-            time.sleep(1)
-        url = f"https://www.nutripure.fr/fr/{path}.html"
-        result = subprocess.run(
-            ["curl", "--silent", "--show-error", "--max-time", "30",
-             "--write-out", "\n%{http_code}", url], check=True, stdout=subprocess.PIPE)
-        body, _, status = result.stdout.rpartition(b"\n")
-        if status == b"403":
-            print(f"Nutripure refuse l’accès à {url} (HTTP 403). Aucun prix ajouté.")
-            return 3
-        if status != b"200":
-            raise RuntimeError(f"Nutripure HTTP {status.decode()} sur {url}")
-        row = parse_product(body.decode("utf-8"), kind)
-        print(row["name"], row["size"], row["price"], "EUR")
-        rows.append(row)
-    # Écrire les trois fiches ensemble pour éviter un relevé partiel.
-    core.append_rows(rows, NP_CFG)
+    return public_prices.run(catalogues())
 
 
 if __name__ == "__main__":
