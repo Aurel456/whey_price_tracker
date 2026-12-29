@@ -15,12 +15,17 @@ def sql_text(text):
     return "'" + text.replace("'", "''") + "'"
 
 
-def write_document(out, site, day, count, body):
+def write_document(out, site, day, count, body, existing, manifest):
     # D1 limite une instruction SQL à 100 ko et une ligne à 2 Mo.
     binary = body.encode()
     if len(binary) > 1_900_000:
         raise ValueError(f"Document D1 trop grand : {site} {day}")
     digest = hashlib.sha256(binary).hexdigest()
+    key = site, day
+    signature = digest, count, len(binary)
+    manifest[key] = signature
+    if existing.get(key) == signature:
+        return
     prefix = f"{sql_text(site)}, {sql_text(day)}, {count}, '{digest}'"
     value = sql_text(body)
     fragmented = len(value.encode()) > 85_000
@@ -32,12 +37,16 @@ def write_document(out, site, day, count, body):
                  f"(SELECT body FROM vp_fragments WHERE digest='{digest}' ORDER BY part))")
     print(f"INSERT INTO vp_documents VALUES ({prefix}, {value}) "
           "ON CONFLICT(site, day) DO UPDATE SET body=excluded.body, etag=excluded.etag, "
-          "rows_count=excluded.rows_count WHERE vp_documents.etag<>excluded.etag;", file=out)
+          "rows_count=excluded.rows_count WHERE vp_documents.etag<>excluded.etag "
+          "OR vp_documents.rows_count<>excluded.rows_count "
+          "OR length(CAST(vp_documents.body AS BLOB))<>length(CAST(excluded.body AS BLOB));", file=out)
     if fragmented:
         print(f"DELETE FROM vp_fragments WHERE digest='{digest}';", file=out)
 
 
-def export(source, output, since=None):
+def export(source, output, since=None, *, existing=None, manifest=None):
+    existing = {} if existing is None else existing
+    manifest = {} if manifest is None else manifest
     raw = (source / "prices.json").read_text(encoding="utf-8")
     api = json.loads(raw)
     if api["version"] != 1 or not api["sites"]:
@@ -59,10 +68,10 @@ def export(source, output, since=None):
             rows = list(records)
             body = json.dumps(dict(columns=columns, rows=rows), ensure_ascii=False,
                               allow_nan=False, separators=(",", ":"))
-            write_document(out, site, day, len(rows), body)
+            write_document(out, site, day, len(rows), body, existing, manifest)
             total += len(rows)
         # L'extension retrouve exactement les octets de prices.json.
-        write_document(out, "_api", "current", len(api["products"]), raw)
+        write_document(out, "_api", "current", len(api["products"]), raw, existing, manifest)
     tmp.replace(output)
     return total
 

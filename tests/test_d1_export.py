@@ -49,3 +49,40 @@ def test_refuse_unmatched_build(tmp_path):
         db.execute("DELETE FROM prices WHERE Date='2026-01-02'")
     with pytest.raises(ValueError, match="divergent"):
         export(tmp_path, tmp_path / "test.sql")
+
+
+def test_sync_initial_noop_correction_and_incomplete_source(tmp_path):
+    from d1_sync import sync
+    from pathlib import Path
+
+    prepare(tmp_path)
+    with sqlite3.connect(":memory:") as mirror:
+        mirror.row_factory = sqlite3.Row
+
+        def execute(flag, arg):
+            if flag == "--command":
+                return [{"results": mirror.execute(arg).fetchall()}]
+            mirror.executescript(Path(arg).read_text(encoding="utf-8"))
+
+        assert sync(tmp_path, tmp_path, execute) == 3
+        assert sync(tmp_path, tmp_path, execute) == 0
+        with sqlite3.connect(tmp_path / "history.sqlite") as db:
+            db.execute("UPDATE prices SET prix=19 WHERE prix=20")
+        assert sync(tmp_path, tmp_path, execute) == 1
+        assert mirror.execute("SELECT json_extract(body,'$.rows[0][3]') FROM vp_documents "
+                              "WHERE day='2026-01-01'").fetchone()[0] == 19
+        with sqlite3.connect(tmp_path / "history.sqlite") as db:
+            db.execute("DELETE FROM prices WHERE Date='2026-01-01'")
+        with pytest.raises(ValueError, match="absents"):
+            sync(tmp_path, tmp_path, execute)
+        assert mirror.execute("SELECT count(*) FROM vp_documents").fetchone()[0] == 3
+
+
+def test_remote_must_match_development_database(tmp_path):
+    from d1_sync import dev_config
+    uid = "12345678-4321-1234-1234-123456789012"
+    prod = dict(name="vrai-prix", uuid=uid)
+    with pytest.raises(ValueError):
+        dev_config(tmp_path, [prod])
+    cfg = dev_config(tmp_path, [dict(name="vrai-prix-dev", uuid=uid)])
+    assert uid in cfg.read_text(encoding="utf-8")

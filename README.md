@@ -341,3 +341,31 @@ change de clé lorsque le code Python change. Une réponse 403, 429 ou une erreu
 réseau ne permet jamais de réutiliser un prix en cache comme prix du jour.
 HSN et MyProtein ont chacun une seule navigation à la fois et arrêtent le relevé
 sur refus d’accès. Une indisponibilité persistante nécessite une source autorisée.
+
+### Synchronisation du miroir de développement
+
+Après le build, avec Wrangler 4.177.0 disponible dans le PATH, lancer
+`python d1_sync.py` pour initialiser ou actualiser la base locale. Le script compare
+les empreintes enregistrées, les nombres de lignes et les tailles en octets, puis
+réimporte les documents modifiés, y compris les corrections anciennes. Il vérifie
+ensuite ces mêmes métadonnées. Le contrôle intégral du contenu reste assuré par
+`cloudflare/check.py` sur l’émulateur. Si une journée existante manque dans le
+build, la synchronisation s’arrête avant l’import des prix. Vérifier alors la
+version des CSV et reconstruire le site.
+
+Le mode distant `python d1_sync.py --remote-dev` nécessite une base D1 déjà créée
+sous le nom exact `vrai-prix-dev`. Son identifiant est résolu via Wrangler dans
+le compte configuré. Le script ne crée aucune base et ne déploie aucun Worker.
+Pour l’activer sur les prochains pushs de code de la branche de migration, définir
+la variable GitHub `CLOUDFLARE_ACCOUNT_ID`, un secret dédié `CLOUDFLARE_D1_DEV_TOKEN`
+avec accès en lecture et écriture D1 sur le compte concerné, puis la variable
+`SYNC_D1_DEV=true`. Remettre cette variable à `false` pour suspendre les imports.
+Les tests Python et D1 locaux doivent réussir avant toute synchronisation distante.
+
+### Diagnostic des accès marchands
+
+`python check_merchants.py` teste les fiches configurées de Nutripure, Decathlon,
+Nutrimuscle et Protéalpes sans modifier les CSV. Chaque boutique est interrompue
+au premier échec. Le diagnostic continue sur les autres et renvoie un code non nul
+si un catalogue est incomplet. Sur la branche de migration, GitHub exécute ce
+diagnostic séparément quand le script change. Les tests ordinaires restent hors ligne.

@@ -1,0 +1,25 @@
+name: Diagnostic des quatre marchands
+on:
+  push:
+    branches: ['migration/cloudflare-d1']
+    paths: ['check_merchants.py']
+  workflow_dispatch:
+
+jobs:
+  catalogues:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Tester les marchands sans publier ni enregistrer les prix
+        run: |
+          set -o pipefail
+          python check_merchants.py | tee -a "$GITHUB_STEP_SUMMARY"
