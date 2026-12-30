@@ -38,7 +38,8 @@ def test_compare_mobile_and_favorites(tmp_path, monkeypatch):
         page.clock.set_fixed_time(noon)
         page.goto("https://localhost/index.html")
         assert page.inner_text("#amount") == "2 / 2 formats en stock"
-        assert page.input_value("#tier") == ""
+        assert page.get_attribute('[data-range=""]', "aria-pressed") == "true"
+        assert page.locator("#tier button svg").count() == 3
         for window in (90, 180):
             page.click(f'[data-window="{window}"]')
             assert "1 relevé" in page.locator(".low").first.inner_text()
@@ -63,12 +64,12 @@ def test_compare_mobile_and_favorites(tmp_path, monkeypatch):
         assert page.inner_text('[data-window="0"]') == "Dernier prix"
         assert "à vérifier" in page.inner_text("#freshness")
         assert page.locator(".offer").count() == 2
-        page.select_option("#tier", "basique")
+        page.click('[data-range="basique"]')
         page.fill("#find-offer", "introuvable")
         assert page.inner_text("#amount") == "Aucun format"
         page.click("#clear")
         assert page.locator(".offer").count() == 2
-        page.select_option("#tier", "basique")
+        page.click('[data-range="basique"]')
         page.fill("#find-offer", "soja")
         page.click(".found")
         page.click("#portion")

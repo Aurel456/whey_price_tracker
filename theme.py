@@ -115,7 +115,7 @@ def compare(snaps, kinds, match_html, today_str):
             if not metric or metric <= 0 or not item["prix"] or not item["url"].startswith("https://"):
                 continue
             key = item["url"], item["taille"], item["produit"]
-            offers.append(dict(kind=kind, limited=item["limited"], brand=snap["cfg"].brand, tier=item["wheyTier"],
+            offers.append(dict(kind=kind, limited=item["limited"], brand=snap["cfg"].brand, ranges=item["ranges"],
                                name=item["produit"], size=item["taille"], price=item["prix"],
                                native="native" in item["wheyTypes"], protein=item["prot"], epa=item["epa"], dha=item["dha"],
                                cost=metric, date=item["date"], url=item["url"],
@@ -138,13 +138,23 @@ def compare(snaps, kinds, match_html, today_str):
         for key, name, art in [("whey", "Protéines", "soja-whey"), ("creatine", "Créatine", "creatine"),
                                ("omega3", "Oméga-3", "omega-3")]
     )
+    ranges = [("", "Toutes", "Toutes les protéines"), ("native", "Native", "Whey native"),
+              ("cfm", "CFM", "Isolat CFM"), ("basique", "Classique", "Gamme classique"),
+              ("vegan", "Végétale", "Protéines végétales"), ("autre", "Autres", "Autres protéines")]
+    range_buttons = "".join(
+        f'<button type="button" data-range="{key}" aria-label="{label}" aria-pressed="false">'
+        f'{draw(key or "soja-whey")}<span>{short}</span></button>'
+        for key, short, label in ranges
+        if not key or any(o["kind"] == "whey" and key in o["ranges"] for o in offers)
+    )
     return f"""<section id="compare" data-snapshot="{latest}"><div class="wrap">
     <div class="compare-title"><h2>Le comparateur<span>.</span></h2>
     <label class="lookup"><svg viewBox="0 0 24 24" width="21" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     <input id="find-offer" type="search" aria-label="Rechercher dans la catégorie" placeholder="Rechercher un produit…"></label></div>
     <p class="how">Dernière collecte le <b>{today_str}</b>. Chaque marchand garde son dernier prix pendant 7 jours. Au-delà, il reste consultable dans l’historique. <b id="freshness"></b></p>{coverage}
     <div class="switches">{buttons}</div>
-    <div class="controls"><select id="tier" aria-label="Gamme de protéines"></select>
+    <div id="tier" role="group" aria-label="Gamme de protéines">{range_buttons}</div>
+    <div class="controls">
     <select id="vendor" aria-label="Marchand"></select>
     <label class="today-only"><input type="checkbox" id="today-only"> Prix du jour uniquement</label>
     <div class="unit" role="group" aria-label="Coût affiché"><button id="whole"></button><button id="portion"></button></div></div>

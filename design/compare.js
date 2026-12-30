@@ -4,6 +4,8 @@
   const buttons = [...document.querySelectorAll('[data-category]')];
   const tier = byId('tier'), vendor = byId('vendor'), find = byId('find-offer');
   const dialog = byId('saved'), favoriteLink = document.querySelector('.vp-fav');
+  const ranges = [...tier.querySelectorAll('[data-range]')];
+  let selected = '';
   const units = {
     whey: ['Par kg', 'Pour 30 g', 'de protéines', .03, 2],
     creatine: ['Par kg', 'Pour 5 g', 'de poudre', .005, 2],
@@ -81,6 +83,9 @@
   }
   function render() {
     const pool = offers.filter(visible);
+    for (const btn of ranges) {
+      btn.setAttribute('aria-pressed', btn.dataset.range===selected);
+    }
     const delayed = pool.some(o=>o.date!==today);
     windows.find(btn=>btn.dataset.window==='0').textContent = delayed ? 'Dernier prix' : 'Prix du jour';
     byId('freshness').textContent = delayed ? 'Les stocks des relevés précédents sont à vérifier.' : '';
@@ -90,7 +95,7 @@
     picks();
     const [base, dose, label, factor, digits] = units[kind];
     const query = clean(find.value.trim());
-    const eligible = o => o.kind===kind && (kind!=='whey' || !tier.value || tier.value===o.tier);
+    const eligible = o => o.kind===kind && (kind!=='whey' || !selected || o.ranges.includes(selected));
     for (const opt of vendor.options) {
       opt.hidden = !!opt.value && !pool.some(o => eligible(o) && o.brand===opt.value);
     }
@@ -104,7 +109,7 @@
     byId('period-note').textContent = period
       ? 'Tri par minimum sur '+period+' jours, hors ruptures. Le nombre de relevés varie selon le format. Le minimum passé peut ne plus être disponible.'
       : 'Tri par coût unitaire '+(older ? 'au dernier relevé de chaque marchand' : 'du jour')+'. Le prix du format figure sous son nom.';
-    document.querySelector('.quick').hidden = todayOnly.checked || offers.some(o=>!recent(o)) || !!period || (kind==='whey' && !tier.value);
+    document.querySelector('.quick').hidden = todayOnly.checked || offers.some(o=>!recent(o)) || !!period || (kind==='whey' && !selected);
     const krcNote = document.querySelector('.krc-note');
     if (krcNote) krcNote.hidden = kind==='omega3' || !!(vendor.value && vendor.value!=='KRC Nutrition');
     byId('picks').hidden = kind!=='whey';
@@ -131,15 +136,15 @@
       // Proposer les autres familles sans mélanger leurs classements.
       for (const block of blocks) {
         const {kind:group, tier:grade, label:groupLabel} = block.dataset;
-        if (group===kind && (kind!=='whey'||!tier.value||grade===tier.value)) continue;
-        if (!pool.some(o=>o.kind===group && (!grade || o.tier===grade)
+        if (group===kind && (kind!=='whey'||!selected||grade===selected)) continue;
+        if (!pool.some(o=>o.kind===group && (!grade || o.ranges.includes(grade))
             && clean(o.name+' '+o.size).includes(query))) continue;
         const jump = document.createElement('button');
         jump.className='found';
         jump.textContent='Voir aussi · '+groupLabel+' →';
         jump.onclick = () => {
           const term=find.value;
-          if (grade) tier.value=grade;
+          if (grade) selected=grade;
           selectCategory(group);
           find.value=term;
           render();
@@ -165,7 +170,7 @@
     byId('basis').textContent = 'Tri par coût croissant, hors livraison. '+(portion?'Quantité de comparaison, sans recommandation de prise. ':'')+
       (filtered.some(o=>o.history.length>1)?'Touche une courbe pour voir les prix du format.':'');
     document.querySelectorAll('.vs-block').forEach(el => {
-      el.hidden = el.dataset.kind!==kind || (kind==='whey' && el.dataset.tier!==tier.value);
+      el.hidden = el.dataset.kind!==kind || (kind==='whey' && el.dataset.tier!==selected);
     });
   }
   function selectCategory(next) {
@@ -186,11 +191,13 @@
       || '<p class="empty">Touche le cœur à côté d’une offre pour la retrouver ici.</p>';
   }
   const blocks = [...document.querySelectorAll('.vs-block')];
-  for (const block of blocks) {
-    if (block.dataset.tier) tier.add(new Option(block.dataset.label, block.dataset.tier));
+  for (const btn of ranges) {
+    btn.onclick = () => {
+      selected = btn.dataset.range;
+      limit = 5;
+      render();
+    };
   }
-  tier.add(new Option('Toutes les protéines',''));
-  tier.value='';
   for (const btn of windows) btn.onclick = () => {
     period = Number(btn.dataset.window);
     limit = 5;
@@ -213,7 +220,6 @@
     b.hidden = !blocks.some(x=>x.dataset.kind===b.dataset.category);
     b.onclick = ()=>selectCategory(b.dataset.category);
   }
-  tier.onchange = () => selectCategory('whey');
   vendor.onchange = find.oninput = () => {limit=5;render();};
   byId('whole').onclick = () => {portion=false;render();};
   byId('portion').onclick = () => {portion=true;render();};
@@ -221,7 +227,7 @@
     limit=fold?5:limit+10;render();
     if(fold) byId('compare').scrollIntoView();};
   document.addEventListener('click', e=>{
-    if (e.target.id==='clear') {tier.value=''; todayOnly.checked=false; period=0; selectCategory(kind);}
+    if (e.target.id==='clear') {selected=''; todayOnly.checked=false; period=0; selectCategory(kind);}
     const btn = e.target.closest('[data-save]');
     if (!btn) return;
     const token = id(offers[btn.dataset.save]);

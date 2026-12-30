@@ -3392,19 +3392,25 @@ def generate_comparatif(sites: list) -> None:
         snap["items"] = [it for it in snap["items"]
                          if not snap["expired"] and it["date"] == last
                          and (it["en_stock"] is True or it["limited"])]
+        # Une whey peut être à la fois native et microfiltrée.
+        for it in snap["items"]:
+            it["ranges"] = [it["wheyTier"]] if it["wheyTier"] else []
+            if it["wheyTier"] == "superieure":
+                it["ranges"] = [key for key, tag in (("native", "native"), ("cfm", "isolat_cfm"))
+                                if tag in it["wheyTypes"]]
         snap["n_produits"] = len({it["produit"] for it in snap["items"]})
     tot_produits = sum(s["n_produits"] for s in snaps)
     tot_releves  = sum(s["n_releves"] for s in snaps)
 
     matches = []
-    tiers = {"superieure": "Native et isolat CFM", "basique": "Gamme classique",
+    tiers = {"native": "Whey native", "cfm": "Isolat CFM", "basique": "Gamme classique",
              "vegan": "Protéines végétales", "autre": "Autres protéines"}
     families = [("whey", t) for t in tiers] + [("creatine", ""), ("omega3", "")]
     for kind, tier in families:
         k = RECO_KIND[kind]
         entries = []
         for snap in snaps:
-            pool = [it for it in snap["items"] if not tier or it.get("wheyTier") == tier]
+            pool = [it for it in snap["items"] if not tier or tier in it["ranges"]]
             best = _best_of(pool, kind)
             if best:
                 entries.append({"site": snap["cfg"], "it": best, "m": best[k["metric"]]})

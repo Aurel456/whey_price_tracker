@@ -1,6 +1,40 @@
 """Petits dessins vectoriels des guides, intégrés aux pages sans requête réseau."""
 
 SHAPES = {
+    "native": """
+    <g transform="rotate(-10 101 81)" stroke-width="5">
+    <path d="M81 27H120V47C120 62 141 66 141 86V129Q141 143 127 143H74Q60 143 60 129V86C60 66 81 62 81 47Z" fill="#fff"/>
+    <path d="M61 88Q82 78 102 87T141 86V125H61Z" fill="#9ecaff"/>
+    <rect x="76" y="13" width="49" height="21" rx="6" fill="#6897ff"/>
+    <path d="M88 19V27M101 19V27M114 19V27M75 76L85 64"/>
+    <path d="M101 85Q76 115 101 117Q126 115 101 85Z" fill="#fff"/></g>""",
+    "cfm": """
+    <g stroke-width="5"><path d="M43 40H154L112 97V113L86 123V97Z" fill="#d0bcff"/>
+    <path d="M47 48H150L138 65H59Z" fill="#fff"/>
+    <rect x="36" y="27" width="125" height="17" rx="8" fill="#9273ff"/>
+    <path d="M71 51L78 62M92 51L99 62M113 51L120 62M125 75H72"/>
+    <path d="M99 123Q78 147 99 148Q120 147 99 123Z" fill="#70dbf2"/>
+    <circle cx="65" cy="15" r="6" fill="#ffbc3d"/><circle cx="129" cy="12" r="7" fill="#9be3de"/></g>""",
+    "basique": """
+    <g transform="rotate(8 100 80)" stroke-width="5">
+    <path d="M61 45H139Q155 54 155 68V127Q155 142 100 142T45 127V68Q45 54 61 45Z" fill="#fff"/>
+    <rect x="49" y="21" width="102" height="26" rx="5" fill="#ffb448"/>
+    <path d="M64 29V38M82 29V38M100 29V38M118 29V38M136 29V38"/>
+    <path d="M45 68Q100 77 155 68V119Q100 129 45 119Z" fill="#ffe080"/>
+    <path d="M74 86L84 111H93L100 97L107 111H116L126 86H115L111 98L104 86H96L89 98L85 86Z" fill="#101c38"/></g>""",
+    "vegan": """
+    <g stroke-width="5">
+    <path d="M89 91Q45 84 47 27Q104 28 98 88" fill="#91df85"/>
+    <path d="M94 87Q68 25 144 15Q149 66 94 87Z" fill="#58c994"/>
+    <path d="M65 47L91 86Q101 65 124 36"/>
+    <path d="M36 125Q48 83 92 83Q134 85 161 59Q167 117 117 134Q75 150 36 125Z" fill="#55bd78"/>
+    <circle cx="70" cy="114" r="14" fill="#d9ff86"/><circle cx="104" cy="110" r="14" fill="#d9ff86"/>
+    <circle cx="135" cy="96" r="12" fill="#d9ff86"/></g>""",
+    "autre": """
+    <g stroke-width="5"><path d="M38 81Q78 6 120 81Z" fill="white"/>
+    <path d="M117 79L174 43Q188 44 182 59L120 99Z" fill="#ffa8ba"/>
+    <path d="M26 79H131L118 129Q83 143 40 129Z" fill="#ff94a0"/>
+    <path d="M48 95L54 116" stroke="white" stroke-width="9"/></g>""",
     "marche": """
     <circle cx="102" cy="82" r="56" fill="#6689ff"/>
     <ellipse cx="102" cy="82" rx="27" ry="56"/>

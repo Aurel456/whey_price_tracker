@@ -210,7 +210,7 @@ def test_compare_three_merchants_by_tier(cfg, tmp_path, monkeypatch):
     assert html.count("class='vs-tie'") == 2
     assert "class='vs-lose'>+20%" in html
     assert "data-tier='vegan'" in html
-    assert "data-tier='superieure'" in html
+    assert "data-tier='native'" in html
     assert "Un seul marchand" in html
 
 
