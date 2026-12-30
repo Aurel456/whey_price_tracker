@@ -16,7 +16,7 @@ def verify(target):
 
     def get(path, d1=True):
         url = base + path + ("&" if "?" in path else "?") + "check=" + uuid4().hex
-        with urlopen(Request(url, headers={"Accept-Encoding": "identity"}), timeout=15) as response:
+        with urlopen(Request(url, headers={"Accept-Encoding": "identity", "User-Agent": "VraiPrix-DeployCheck/1.0"}), timeout=15) as response:
             if response.status != 200 or (d1 and response.headers.get("X-VraiPrix-Source") != "d1"):
                 raise RuntimeError(f"Source inattendue sur {path}")
             return response.read()
