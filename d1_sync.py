@@ -1,6 +1,7 @@
 """Synchronise uniquement le miroir de développement. Local par défaut."""
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -14,14 +15,29 @@ QUERY = ("SELECT site, day, etag, rows_count, length(CAST(body AS BLOB)) AS byte
 
 
 def run(*args):
-    return json.loads(subprocess.check_output(["wrangler", "d1", *args, "--json"], text=True))
+    proc = subprocess.run(["wrangler", "d1", *args, "--json"], text=True, capture_output=True)
+    if proc.returncode:
+        # Ne jamais journaliser la sortie brute (SQL, URL signées, jetons).
+        raw = proc.stdout + proc.stderr
+        codes = re.findall(r'(?i)\b(?:code|status)["\s:=]+(\d{3,6})\b', raw)
+        markers = ("authentication", "permission", "unauthorized", "forbidden",
+                   "not found", "no such table", "syntax error", "too large",
+                   "too long", "constraint failed", "SQLITE_ERROR", "D1_ERROR",
+                   "upload", "timeout", "fetch failed", "configuration", "rate limit",
+                   "invalid", "not authorized", "not supported", "outside",
+                   "not allowed", "could not resolve", "no such file", "expired")
+        hints = [m for m in markers if m.lower() in raw.lower()]
+        step = "import SQL" if "--file" in args else args[0]
+        raise RuntimeError(f"Wrangler D1 {step} ({proc.returncode}) · "
+                           + ", ".join(codes + hints))
+    return json.loads(proc.stdout)
 
 
 def dev_config(folder, databases):
     matches = [item["uuid"] for item in databases if item["name"] == "vrai-prix-dev"]
     if len(matches) != 1 or not UUID(matches[0]).int:
         raise ValueError("Base unique vrai-prix-dev requise")
-    template = CONFIG.read_text(encoding="utf-8")
+    template = CONFIG.read_text(encoding="utf-8").replace('main = "worker.mjs"', '')
     config = folder / "wrangler.toml"
     config.write_text(template.replace(str(UUID(int=0)), str(UUID(matches[0]))), encoding="utf-8")
     return config
@@ -29,7 +45,10 @@ def dev_config(folder, databases):
 
 def sync(source, folder, execute):
     # Préparer le schéma même si la base est vide.
-    execute("--file", str(SCHEMA))
+    # Les deux petites instructions DDL passent par l’API query, sans upload.
+    schema = SCHEMA.read_text(encoding="utf-8")
+    execute("--command", "\n".join(line for line in schema.splitlines()
+                                   if not line.lstrip().startswith("--")))
 
     def manifest():
         result = execute("--command", QUERY)
@@ -49,6 +68,8 @@ def sync(source, folder, execute):
         if manifest() != expected:
             raise RuntimeError("Écart après import D1")
     print(f"{changes} documents modifiés sur {len(expected)}")
+    total = sum(v[1] for k, v in expected.items() if k[0] != "_api")
+    print(f"{total} relevés historiques, {expected[('_api', 'current')][1]} produits")
     return changes
 
 

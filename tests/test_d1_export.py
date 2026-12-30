@@ -60,6 +60,9 @@ def test_sync_initial_noop_correction_and_incomplete_source(tmp_path):
         mirror.row_factory = sqlite3.Row
 
         def execute(flag, arg):
+            if flag == "--command" and arg.startswith("CREATE"):
+                mirror.executescript(arg)
+                return
             if flag == "--command":
                 return [{"results": mirror.execute(arg).fetchall()}]
             mirror.executescript(Path(arg).read_text(encoding="utf-8"))
@@ -86,3 +89,17 @@ def test_remote_must_match_development_database(tmp_path):
         dev_config(tmp_path, [prod])
     cfg = dev_config(tmp_path, [dict(name="vrai-prix-dev", uuid=uid)])
     assert uid in cfg.read_text(encoding="utf-8")
+
+
+def test_wrangler_error_only_reports_safe_diagnostics(monkeypatch):
+    import subprocess
+    from d1_sync import run
+
+    def fail(*args, **kwargs):
+        return subprocess.CompletedProcess([], 1, '{"error":{"code":10000,"text":"Authentication error"}}',
+                                           "https://example.org?token=private")
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    with pytest.raises(RuntimeError) as err:
+        run("execute", "--file", "delta.sql")
+    assert str(err.value) == "Wrangler D1 import SQL (1) · 10000, authentication"
