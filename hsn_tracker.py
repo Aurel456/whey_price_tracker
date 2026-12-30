@@ -3331,7 +3331,7 @@ def _site_snapshot(cfg: "SiteConfig") -> dict:
     metrics = {"whey": "Prix/kg protéine (€)", "creatine": "Coût/kg créatine (€)",
                "omega3": "Coût/g EPA+DHA (€)"}
     if dates:
-        last = date.fromisoformat(dates[-1])
+        last = date.today()
         for row in rows:
             if not row["Date"] or (row["En stock"] is not True and not row.get("Vente limitée")) or (row["Prix (€)"] or 0) <= 0:
                 continue
@@ -3382,13 +3382,16 @@ def generate_comparatif(sites: list) -> None:
         return
 
     all_dates = sorted({d for s in snaps for d in s["dates"]})
-    # Un déploiement avant la collecte doit conserver la dernière journée publiée.
-    # Les boutiques en retard ne participent pas au classement de cette journée.
-    reference = all_dates[-1]
-    today_str = date.fromisoformat(reference).strftime("%d/%m/%Y")
+    today_str = date.fromisoformat(all_dates[-1]).strftime("%d/%m/%Y")
+    today = date.today()
     for snap in snaps:
+        # Uniquement le dernier relevé du marchand. Ne jamais réintroduire
+        # une variante disparue ou épuisée lors d'un relevé plus récent.
+        last = snap["dates"][-1]
+        snap["expired"] = not 0 <= (today - date.fromisoformat(last)).days <= 7
         snap["items"] = [it for it in snap["items"]
-                         if it["date"] == reference and (it["en_stock"] is True or it["limited"])]
+                         if not snap["expired"] and it["date"] == last
+                         and (it["en_stock"] is True or it["limited"])]
         snap["n_produits"] = len({it["produit"] for it in snap["items"]})
     tot_produits = sum(s["n_produits"] for s in snaps)
     tot_releves  = sum(s["n_releves"] for s in snaps)
@@ -3497,7 +3500,7 @@ def generate_comparatif(sites: list) -> None:
         # ── Explorer par site
         site_cards = "".join(
             f"<div class='site-card'><h3>{_esc(s['cfg'].brand)}</h3>"
-            f"<div class='vs-sub'>{_esc(s['cfg'].site_domain)} · {s['n_produits']} au classement du {today_str}</div>"
+            f"<div class='vs-sub'>{_esc(s['cfg'].site_domain)} · {s['n_produits']} au classement · relevé du {date.fromisoformat(s['dates'][-1]).strftime('%d/%m/%Y')}</div>"
             f"<p class='site-blurb'>{_esc(SITE_BLURBS.get(s['cfg'].name, ''))}</p>"
             f"<div class='site-links'><a class='cta sm' href='{reco_href(s['cfg'])}'>Recommandations</a>"
             f"<a class='cta sm ghost' href='{dash_href(s['cfg'])}'>Historique des prix</a></div></div>"

@@ -46,7 +46,20 @@ def test_compare_mobile_and_favorites(tmp_path, monkeypatch):
         page.click('[data-window="0"]')
         page.clock.set_fixed_time(noon + timedelta(days=1))
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-        assert "au relevé du" in page.inner_text("#amount")
+        assert page.inner_text("#amount") == "2 / 2 · 2 à vérifier"
+        assert page.locator(".offer .age.late").count() == 2
+        page.check("#today-only")
+        assert page.locator(".offer").count() == 0
+        assert page.inner_text('[data-category="whey"] span') == "0"
+        page.uncheck("#today-only")
+        for age, expected in [(3, "late"), (4, "old"), (7, "old"), (8, None), (1, "late")]:
+            page.clock.set_fixed_time(noon + timedelta(days=age))
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            if expected:
+                assert page.locator(".offer .age." + expected).count() == 2
+            else:
+                assert page.locator(".offer").count() == 0
+                assert page.locator("#results a[href='#sites']").count() == 1
         assert page.inner_text('[data-window="0"]') == "Dernier prix"
         assert "à vérifier" in page.inner_text("#freshness")
         assert page.locator(".offer").count() == 2

@@ -186,3 +186,9 @@ article aside,article .calc,article details{border:var(--line)}article aside{bac
 .krc-note{background:#fff0d6;border-left-color:#ed8d2a}
 #krc-clock{font-weight:750}
 @media(max-width:500px){.availability{flex:1 1 100%}#progress{width:100%}}
+.today-only{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;cursor:pointer;grid-column:1/-1}
+.today-only input{width:18px;height:18px;margin:0;accent-color:#5134be;cursor:pointer}
+.age{display:inline-block;font-size:12px;line-height:1.45;font-weight:700;border-radius:12px;padding:2px 8px;margin:2px 0 2px 5px}
+.age.fresh{color:#155a39;background:#def6df}
+.age.late{color:#814009;background:#ffedcf}
+.age.old{color:#992432;background:#ffe3e5}

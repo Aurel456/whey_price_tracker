@@ -86,11 +86,34 @@ def test_yesterday_never_ranked_as_today(monkeypatch, tmp_path):
 
     assert f'data-snapshot="{yesterday}"' in page
     assert [o["date"] for o in catalogue()] == [yesterday]
-    # Dès le premier relevé frais, les boutiques en retard sortent du classement.
+    # La comparaison inclut les relevés récents, mais le classement du jour de l’API reste strict.
     fresh = replace(m.NM, slug="fresh")
     core.append_rows([dict(offer("")[0], type_produit="creatine", cout_kg_creatine=40)], fresh)
     core.generate_comparatif([cfg, fresh])
-    assert [o["date"] for o in catalogue()] == [date.today().isoformat()]
+    assert [o["date"] for o in catalogue()] == [yesterday, date.today().isoformat()]
     api = json.loads(core.generate_api([cfg]).read_text(encoding="utf-8"))
     item = api["products"][0]["sizes"][0]
     assert item["stale"] and not item["inStock"] and item["rank"] is None
+
+
+def test_recent_merchant_only_last_snapshot(tmp_path, monkeypatch):
+    from dataclasses import replace
+    import json
+    monkeypatch.setattr(core, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(core, "DOCS_DIR", tmp_path)
+    cfg = replace(m.NM, slug="snapshot")
+    core.append_rows([dict(offer("")[0], cout_kg_creatine=40)], cfg)
+    row = core.load_rows(cfg)[0]
+
+    def at(age, name, stock):
+        return {**row, "Date": (date.today()-timedelta(days=age)).isoformat(),
+                "Produit": name, "En stock": stock}
+
+    for age in [7, 8]:
+        rows = [at(age+1, "Disparu", True), at(age+1, "Épuisé", True),
+                at(age, "Épuisé", False), at(age, "Présent", True)]
+        monkeypatch.setattr(core, "load_rows", lambda cfg: rows)
+        core.generate_comparatif([cfg])
+        page = (tmp_path / core.COMPARATIF_DOCS).read_text(encoding="utf-8")
+        data = json.loads(page.split('id="catalogue" type="application/json">')[1].split('</script>')[0])
+        assert [o["name"] for o in data] == (["Présent"] if age == 7 else [])

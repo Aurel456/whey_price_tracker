@@ -15,10 +15,19 @@
   const euro = (n, d=2) => n.toLocaleString('fr-FR', {style:'currency', currency:'EUR',
     minimumFractionDigits:d, maximumFractionDigits:d});
   const day = iso => iso.split('-').reverse().join('/');
-  const snapshot = byId('compare').dataset.snapshot;
+  const todayOnly = byId('today-only');
   const parisDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Paris',
     year:'numeric', month:'2-digit', day:'2-digit'});
-  let current = parisDate.format(new Date()) === snapshot;
+  let today = parisDate.format(new Date());
+  const age = o => (Date.parse(today) - Date.parse(o.date)) / 86400000;
+  const recent = o => age(o)>=0 && age(o)<=7;
+  const visible = o => recent(o) && (!todayOnly.checked || o.date===today);
+  function freshness(o) {
+    const days = age(o);
+    const label = !days ? 'Aujourd’hui' : days<=3 ? 'Il y a '+days+' j · stock à vérifier'
+      : 'Il y a '+days+' j · prix et stock à vérifier';
+    return '<span class="age '+(!days?'fresh':days<=3?'late':'old')+'">'+label+'</span>';
+  }
   const id = o => o.url + '|' + o.size;
   const key = 'vp.favoris.v1';
   let saved = new Set(), persistent = true;
@@ -71,23 +80,31 @@
     return '';
   }
   function render() {
-    windows.find(btn=>btn.dataset.window==='0').textContent = current ? 'Prix du jour' : 'Dernier prix';
-    byId('freshness').textContent = current ? '' : 'Prix et stocks à vérifier chez le marchand.';
+    const pool = offers.filter(visible);
+    const delayed = pool.some(o=>o.date!==today);
+    windows.find(btn=>btn.dataset.window==='0').textContent = delayed ? 'Dernier prix' : 'Prix du jour';
+    byId('freshness').textContent = delayed ? 'Les stocks des relevés précédents sont à vérifier.' : '';
+    for (const btn of buttons) {
+      btn.querySelector('span').textContent = pool.filter(o=>o.kind===btn.dataset.category).length;
+    }
+    picks();
     const [base, dose, label, factor, digits] = units[kind];
     const query = clean(find.value.trim());
     const eligible = o => o.kind===kind && (kind!=='whey' || !tier.value || tier.value===o.tier);
     for (const opt of vendor.options) {
-      opt.hidden = !!opt.value && !offers.some(o => eligible(o) && o.brand===opt.value);
+      opt.hidden = !!opt.value && !pool.some(o => eligible(o) && o.brand===opt.value);
     }
-    const filtered = offers.filter(o => eligible(o)
+    if (vendor.selectedOptions[0]?.hidden) vendor.value = "";
+    const filtered = pool.filter(o => eligible(o)
       && (!vendor.value || vendor.value===o.brand) && clean([o.name,o.brand,o.size].join(' ')).includes(query))
       .filter(o=>priceAt(o))
       .sort((a,b) => priceAt(a).cost-priceAt(b).cost || a.cost-b.cost || a.price-b.price);
     for (const btn of windows) btn.setAttribute('aria-pressed', Number(btn.dataset.window)===period);
+    const older = filtered.filter(o=>o.date!==today).length;
     byId('period-note').textContent = period
       ? 'Tri par minimum sur '+period+' jours, hors ruptures. Le nombre de relevés varie selon le format. Le minimum passé peut ne plus être disponible.'
-      : 'Tri par coût unitaire '+(current ? 'du jour' : 'du '+day(snapshot))+'. Le prix du format figure sous son nom.';
-    document.querySelector('.quick').hidden = !!period || (kind==='whey' && !tier.value);
+      : 'Tri par coût unitaire '+(older ? 'au dernier relevé de chaque marchand' : 'du jour')+'. Le prix du format figure sous son nom.';
+    document.querySelector('.quick').hidden = todayOnly.checked || offers.some(o=>!recent(o)) || !!period || (kind==='whey' && !tier.value);
     const krcNote = document.querySelector('.krc-note');
     if (krcNote) krcNote.hidden = kind==='omega3' || !!(vendor.value && vendor.value!=='KRC Nutrition');
     byId('picks').hidden = kind!=='whey';
@@ -99,15 +116,15 @@
     const rows = filtered.slice(0,limit).map((o,i) => `
       <div class="offer">
         <span class="place">${String(i+1).padStart(2,'0')}</span>
-        <div class="product"><b>${esc(o.brand)}</b>${limitedBadge(o)}<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.name)}</a>
+        <div class="product"><b>${esc(o.brand)}</b>${limitedBadge(o)}${freshness(o)}<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.name)}</a>
         <small>${esc(o.size)} · ${euro(o.price)} · ${day(o.date)}${composition(o)}</small></div>
         ${history(o)}
         <div class="truecost"><strong>${euro(priceAt(o).cost*(portion?factor:1), digits)}</strong><small>${unit}</small>
-        ${period ? '<small class="low">Min. du '+day(priceAt(o).date)+' · '+priceAt(o).days+' relevé'+(priceAt(o).days>1?'s':'')+'</small><small>'+(current?'Jour':'Dernier prix')+' · '+euro(o.cost*(portion?factor:1),digits)+'</small>' : ''}</div>
+        ${period ? '<small class="low">Min. du '+day(priceAt(o).date)+' · '+priceAt(o).days+' relevé'+(priceAt(o).days>1?'s':'')+'</small><small>'+(o.date===today?'Jour':'Dernier prix')+' · '+euro(o.cost*(portion?factor:1),digits)+'</small>' : ''}</div>
         ${saveButton(o)}
         <a class="shop${o.limited?" limited-shop":""}" href="${esc(o.url)}" target="_blank" rel="noopener" aria-label="Voir chez ${esc(o.brand)}">Voir <span>→</span></a>
       </div>`).join('');
-    byId('results').innerHTML = rows || (offers.length
+    byId('results').innerHTML = rows || (offers.some(recent)
       ? '<p class="empty">Aucune offre pour ces filtres. <button id="clear">Réinitialiser</button></p>'
       : '<p class="empty">Aucun format comparable au dernier relevé. <a href="#sites">Consulter les historiques</a></p>');
     if (query) {
@@ -115,7 +132,7 @@
       for (const block of blocks) {
         const {kind:group, tier:grade, label:groupLabel} = block.dataset;
         if (group===kind && (kind!=='whey'||!tier.value||grade===tier.value)) continue;
-        if (!offers.some(o=>o.kind===group && (!grade || o.tier===grade)
+        if (!pool.some(o=>o.kind===group && (!grade || o.tier===grade)
             && clean(o.name+' '+o.size).includes(query))) continue;
         const jump = document.createElement('button');
         jump.className='found';
@@ -132,14 +149,15 @@
     }
     byId('progress').max = filtered.length || 1;
     byId('progress').value = Math.min(limit,filtered.length);
-    const limited = filtered.filter(o=>o.limited).length;
+    const limited = filtered.filter(o=>o.limited && o.date===today).length;
+    const stock = filtered.length - older - limited;
+    const parts = [stock && stock+' en stock', limited && limited+' en vente limitée',
+      older && older+' à vérifier'].filter(Boolean);
     byId('progress').hidden = !filtered.length;
     byId('amount').textContent = !filtered.length ? 'Aucun format' :
-      Math.min(limit,filtered.length)+' / '+filtered.length+(!current
-      ? ' au relevé du '+day(snapshot)
-      :
-      (limited ? ' · '+(filtered.length>limited ? (filtered.length-limited)+' en stock · ' : '')+limited+' en vente limitée' :
-      filtered.length===1?' format en stock':' formats en stock'));
+      Math.min(limit,filtered.length)+' / '+filtered.length+
+      (older || limited ? ' · '+parts.join(' · ') :
+        filtered.length===1?' format en stock':' formats en stock');
     updateOpening();
     byId('more').hidden = filtered.length <= 5;
     byId('more').dataset.fold = limit>=filtered.length?'yes':'no';
@@ -159,10 +177,10 @@
     render();
   }
   function favorites() {
-    const chosen = offers.filter(o=>saved.has(id(o)));
+    const chosen = offers.filter(o=>recent(o) && saved.has(id(o)));
     favoriteLink.querySelector('span').textContent = 'Mes favoris'+(chosen.length?' ('+chosen.length+')':'');
     byId('save-info').textContent = persistent ? 'Enregistrés sur cet appareil. Les ruptures sont masquées.' : 'Disponibles pendant cette visite.';
-    byId('my-list').innerHTML = chosen.map(o=>`<div class="pick"><div><b>${esc(o.brand)}</b>${limitedBadge(o)}
+    byId('my-list').innerHTML = chosen.map(o=>`<div class="pick"><div><b>${esc(o.brand)}</b>${limitedBadge(o)}${freshness(o)}
       <a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.name)}</a>
       <small>${esc(o.size)} · ${euro(o.price)} · ${day(o.date)}${composition(o)}</small></div>${saveButton(o)}</div>`).join('')
       || '<p class="empty">Touche le cœur à côté d’une offre pour la retrouver ici.</p>';
@@ -179,13 +197,16 @@
     render();
   };
   function pick(id, matches) {
-    const best = offers.filter(o=>o.kind==='whey' && matches(clean(o.name), o)).sort((a,b)=>a.cost-b.cost)[0];
+    const best = offers.filter(o=>visible(o) && o.kind==='whey' && matches(clean(o.name), o)).sort((a,b)=>a.cost-b.cost)[0];
     byId(id).innerHTML = best
-      ? '<a href="'+esc(best.url)+'" target="_blank" rel="noopener">'+esc(best.brand)+limitedBadge(best)+' · '+esc(best.name)+' · '+esc(best.size)+' ↗</a><strong>'+euro(best.cost*.03)+' / 30 g de protéines</strong><small>Meilleur coût pour ce type au relevé · '+day(best.date)+'</small>'
+      ? '<a href="'+esc(best.url)+'" target="_blank" rel="noopener">'+esc(best.brand)+limitedBadge(best)+freshness(best)+' · '+esc(best.name)+' · '+esc(best.size)+' ↗</a><strong>'+euro(best.cost*.03)+' / 30 g de protéines</strong><small>Meilleur coût pour ce type au relevé · '+day(best.date)+'</small>'
       : 'Aucun format correspondant en stock au dernier relevé.';
   }
-  pick('soy-pick', name=>name.includes('soja') && name.includes('isolat'));
-  pick('native-pick', (name,o)=>o.native && name.includes('isolat') && name.includes('whey'));
+  function picks() {
+    pick('soy-pick', name=>name.includes('soja') && name.includes('isolat'));
+    pick('native-pick', (name,o)=>o.native && name.includes('isolat') && name.includes('whey'));
+  }
+  todayOnly.onchange = () => {limit=5;render();};
   vendor.add(new Option('Tous les marchands',''));
   for (const name of new Set(offers.map(o=>o.brand))) vendor.add(new Option(name,name));
   for (const b of buttons) {
@@ -200,7 +221,7 @@
     limit=fold?5:limit+10;render();
     if(fold) byId('compare').scrollIntoView();};
   document.addEventListener('click', e=>{
-    if (e.target.id==='clear') {tier.value=''; period=0; selectCategory(kind);}
+    if (e.target.id==='clear') {tier.value=''; todayOnly.checked=false; period=0; selectCategory(kind);}
     const btn = e.target.closest('[data-save]');
     if (!btn) return;
     const token = id(offers[btn.dataset.save]);
@@ -217,8 +238,8 @@
   dialog.onclick = e=>{if(e.target===dialog)dialog.close();};
   if(location.hash==='#favoris') dialog.showModal();
   function refreshDate() {
-    const next = parisDate.format(new Date()) === snapshot;
-    if (current !== next) { current = next; render(); }
+    const next = parisDate.format(new Date());
+    if (today !== next) { today = next; favorites(); render(); }
   }
   setInterval(refreshDate, 60000);
   document.addEventListener('visibilitychange', refreshDate);

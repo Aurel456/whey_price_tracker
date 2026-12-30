@@ -121,8 +121,8 @@ def compare(snaps, kinds, match_html, today_str):
                                cost=metric, date=item["date"], url=item["url"],
                                history=snap["recent"].get(key, []), lows=snap["lows"].get(key, {})))
     latest = max(s["dates"][-1] for s in snaps)
-    missing = [s["cfg"].brand for s in snaps if s["dates"][-1] < latest]
-    coverage = ("<p class='fine'>Marchands absents de ce relevé et exclus du classement · "
+    missing = [s["cfg"].brand for s in snaps if s["expired"]]
+    coverage = ("<p class='fine'>Historique uniquement · "
                 + ", ".join(missing) + ". <a href='#sites'>Consulter les historiques</a></p>") if missing else ""
     krc_note = ""
     if any(s["cfg"].slug == "krc" for s in snaps):
@@ -142,10 +142,11 @@ def compare(snaps, kinds, match_html, today_str):
     <div class="compare-title"><h2>Le comparateur<span>.</span></h2>
     <label class="lookup"><svg viewBox="0 0 24 24" width="21" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     <input id="find-offer" type="search" aria-label="Rechercher dans la catégorie" placeholder="Rechercher un produit…"></label></div>
-    <p class="how">Relevé du <b>{today_str}</b>. Compare les derniers prix aux minimums sur 90 ou 180 jours. Les ventes limitées sont en orange. Les ruptures sont exclues. <b id="freshness"></b></p>{coverage}
+    <p class="how">Dernière collecte le <b>{today_str}</b>. Chaque marchand garde son dernier prix pendant 7 jours. Au-delà, il reste consultable dans l’historique. <b id="freshness"></b></p>{coverage}
     <div class="switches">{buttons}</div>
     <div class="controls"><select id="tier" aria-label="Gamme de protéines"></select>
     <select id="vendor" aria-label="Marchand"></select>
+    <label class="today-only"><input type="checkbox" id="today-only"> Prix du jour uniquement</label>
     <div class="unit" role="group" aria-label="Coût affiché"><button id="whole"></button><button id="portion"></button></div></div>
     <div class="stockbar"><div class="availability"><strong id="amount" role="status"></strong>
     <progress id="progress" aria-label="Formats affichés" max="1" value="0"></progress></div>
