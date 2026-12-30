@@ -288,25 +288,34 @@ Dans *Settings → Pages*, choisir **GitHub Actions**. Le workflow versionne les
 - Logs détaillés des échecs dans `errors.log` (timestamp + URL + raison)
 - Les navigateurs réutilisent les scripts en cache et ignorent les images, polices et médias non nécessaires aux prix. Les feuilles de style restent actives.
 
-## Miroir Cloudflare Workers
+## Cloudflare Workers et D1
 
-Le Worker statique `vrai-prix` publie uniquement `cloudflare-dist/`. Le compte Cloudflare sert à l’administration. Les visiteurs peuvent consulter les pages, les prix et le fichier SQLite librement. GitHub Actions conserve la collecte quotidienne et GitHub Pages continue à servir les extensions installées.
+Les CSV restent la référence pour reconstruire le site. GitHub Actions collecte les
+prix et publie aussi GitHub Pages pour les extensions installées. Sur Cloudflare,
+`vrai-prix` sert les pages statiques et le téléchargement SQLite. Son Worker lit le
+catalogue et les journées historiques dans `vrai-prix-prod`. Le catalogue statique
+reste disponible si D1 est indisponible. L’en-tête `X-VraiPrix-Source` indique
+`d1` ou `static`. Les visiteurs n’ont besoin d’aucun compte.
 
-```bash
-python build.py --cloudflare
-npx wrangler@4.177.0 deploy --dry-run
-```
+Le workflow de main utilise `DEPLOY_VRAI_PRIX=true`, `CLOUDFLARE_ACCOUNT_ID` et deux
+secrets GitHub. `CLOUDFLARE_API_TOKEN` autorise le déploiement Workers.
+`CLOUDFLARE_D1_DEV_TOKEN` porte un nom historique et autorise les opérations D1
+sur le compte, y compris en production. La première synchronisation sur main
+crée la base de production si elle manque avec une préférence Europe de l’Ouest.
+La configuration `cloudflare/remote.toml` est générée et ignorée par Git.
+Les déploiements suivants importent uniquement les différences du build Cloudflare.
 
-Avant la première publication, vérifier la disponibilité du nom `vrai-prix` dans Workers & Pages et le sous-domaine `atilago`. Si le nom change, adapter `wrangler.toml` et les métadonnées de partage dans `build.py`. Pour déployer manuellement avec un compte déjà authentifié, utiliser `npx wrangler@4.177.0 deploy`.
+Après publication, `python cloudflare/verify.py prod` vérifie la page d’accueil,
+le catalogue et la dernière journée de chaque marchand. En cas d’échec de ce
+contrôle, le workflow republie automatiquement le build statique. Pour exécuter
+ce retour manuellement, lancer `python build.py --cloudflare` puis
+`npx wrangler@4.177.0 deploy --config wrangler.toml`. Les bases restent intactes.
 
-Pour activer le déploiement quotidien sur la branche principale, configurer dans GitHub Actions la variable `CLOUDFLARE_ACCOUNT_ID`, le secret `CLOUDFLARE_API_TOKEN` limité au compte concerné avec le droit d’édition des scripts Workers, puis la variable `DEPLOY_VRAI_PRIX` à `true`. Sans cette activation, les étapes Cloudflare sont ignorées.
+## Développement D1
 
-## Migration D1 en développement
-
-La collecte reste sur GitHub Actions et les CSV restent la référence. Le Worker de test
-`vrai-prix-d1-dev` possède une configuration séparée dans `cloudflare/wrangler.toml`.
-L’identifiant D1 factice est réservé à l’émulateur. La branche ne publie ni Pages
-ni Worker distant. Depuis la racine du dépôt avec Python 3.12 et Node 24, exécuter :
+La branche de migration publie uniquement l’API de test `vrai-prix-d1-dev`
+avec `vrai-prix-dev`. L’identifiant factice de `cloudflare/wrangler.toml` est
+réservé à l’émulateur. Depuis la racine du dépôt avec Python 3.12 et Node 24, exécuter :
 
 ```bash
 python -m pip install -r requirements.txt
@@ -355,7 +364,7 @@ version des CSV et reconstruire le site.
 
 Le mode distant `python d1_sync.py --remote-dev` nécessite une base D1 déjà créée
 sous le nom exact `vrai-prix-dev`. Son identifiant est résolu via Wrangler dans
-le compte configuré. Le script ne crée aucune base et ne déploie aucun Worker.
+le compte configuré. Le mode de développement ne crée aucune base. Le workflow déploie ensuite le Worker de test avec le secret Workers et contrôle ses réponses.
 Pour l’activer sur les prochains pushs de code de la branche de migration, définir
 la variable GitHub `CLOUDFLARE_ACCOUNT_ID`, un secret dédié `CLOUDFLARE_D1_DEV_TOKEN`
 avec accès en lecture et écriture D1 sur le compte concerné, puis la variable

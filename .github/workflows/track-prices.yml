@@ -9,7 +9,7 @@ on:
   push:
     # Republie le site quand le code de génération change (sans re-scraper).
     branches: [main]
-    paths: ['hsn_tracker.py', 'myprotein_tracker.py', 'build.py', 'public_prices.py', 'nutripure_tracker.py', 'merchants_tracker.py', 'decathlon_tracker.py', 'krc_raptor.py', 'protealpes_am.py', 'history_export.py', 'theme.py', 'design/**', 'guide*.py', 'wrangler.toml', '.github/workflows/track-prices.yml']
+    paths: ['hsn_tracker.py', 'myprotein_tracker.py', 'build.py', 'public_prices.py', 'nutripure_tracker.py', 'merchants_tracker.py', 'decathlon_tracker.py', 'krc_raptor.py', 'protealpes_am.py', 'history_export.py', 'theme.py', 'design/**', 'guide*.py', 'wrangler.toml', 'cloudflare/**', 'd1_sync.py', 'd1_export.py', '.github/workflows/track-prices.yml']
 
 permissions:
   contents: write  # commit de data/
@@ -147,16 +147,42 @@ jobs:
         if: >-
           ${{ !cancelled() && steps.site_build.outcome == 'success' &&
           github.ref == 'refs/heads/main' && vars.DEPLOY_VRAI_PRIX == 'true' }}
-        run: python build.py --cloudflare
+        run: |
+          python build.py --cloudflare
+          npm install --prefix "$RUNNER_TEMP/worker" --no-audit --no-fund wrangler@4.177.0
 
-      - name: Deploy vrai-prix to Cloudflare
+      - name: Synchroniser la base de production D1
+        id: d1
         if: "${{ !cancelled() && steps.cloudflare_build.outcome == 'success' }}"
-        uses: cloudflare/wrangler-action@v4.1.3
-        with:
-          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          wranglerVersion: '4.177.0'
-          command: deploy --config wrangler.toml
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_DEV_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          export PATH="$RUNNER_TEMP/worker/node_modules/.bin:$PATH"
+          python d1_sync.py --remote-prod
+
+      - name: Déployer vrai-prix avec D1
+        id: worker
+        if: "${{ !cancelled() && steps.d1.outcome == 'success' }}"
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: '"$RUNNER_TEMP/worker/node_modules/.bin/wrangler" deploy --config cloudflare/remote.toml'
+
+      - name: Vérifier les réponses publiques du Worker
+        id: verify
+        if: "${{ !cancelled() && steps.worker.outcome == 'success' }}"
+        run: python cloudflare/verify.py prod
+
+      - name: Revenir au site statique si le contrôle public échoue
+        if: "${{ !cancelled() && steps.verify.outcome == 'failure' }}"
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: '"$RUNNER_TEMP/worker/node_modules/.bin/wrangler" deploy --config wrangler.toml'
 
       - name: Health check
         if: always() && github.event_name != 'push'

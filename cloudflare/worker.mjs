@@ -1,4 +1,4 @@
-// API de lecture séparée de la production. Aucune URL marchande n'est acceptée.
+// API publique en lecture seule. Aucune URL marchande n'est acceptée.
 export default {
   async fetch(request, env) {
     if (!['GET', 'HEAD'].includes(request.method)) {
@@ -19,15 +19,29 @@ export default {
         return Response.json({error:'Paramètres site et date (AAAA-MM-JJ) requis'}, {status:400});
       }
     } else {
-      return new Response(null, {status:404});
+      return env.ASSETS ? env.ASSETS.fetch(request) : new Response(null, {status:404});
     }
-    const doc = await env.DB.prepare('SELECT etag, body FROM vp_documents WHERE site=? AND day=?')
-      .bind(site, day).first();
-    if (!doc) return new Response(null, {status:404});
+    let doc;
+    try {
+      doc = await env.DB.prepare('SELECT etag, body FROM vp_documents WHERE site=? AND day=?')
+        .bind(site, day).first();
+      if (!doc && site !== '_api') return new Response(null, {status:404});
+    } catch {
+      console.error('D1 indisponible');
+    }
+    if (!doc) {
+      if (site === '_api' && env.ASSETS) {
+        const asset = await env.ASSETS.fetch(request);
+        const fallback = new Response(asset.body, asset);
+        fallback.headers.set('X-VraiPrix-Source', 'static');
+        return fallback;
+      }
+      return new Response(null, {status:503, headers:{'Retry-After':'60'}});
+    }
     const etag = '"'+doc.etag+'"';
-    const headers = {'Content-Type':'application/json; charset=utf-8', ETag:etag,
+    const headers = {'X-VraiPrix-Source':'d1', 'Content-Type':'application/json; charset=utf-8', ETag:etag,
       'Cache-Control':'public, max-age=300', 'X-Content-Type-Options':'nosniff'};
-    if (request.headers.get('If-None-Match') === etag) {
+    if (request.headers.get('If-None-Match')?.split(',').some(t => ['*', etag, 'W/'+etag].includes(t.trim()))) {
       return new Response(null, {status:304, headers});
     }
     return new Response(request.method === 'HEAD' ? null : doc.body, {headers});

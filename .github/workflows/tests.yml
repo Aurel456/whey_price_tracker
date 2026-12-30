@@ -18,7 +18,15 @@ jobs:
           python-version: '3.12'
           cache: 'pip'
       - run: pip install -r requirements.txt -r requirements-dev.txt
-      - run: python -m playwright install --with-deps chromium
+      - name: Utiliser Chrome du runner ou installer Chromium
+        run: |
+          if command -v google-chrome >/dev/null; then
+            mkdir -p "$RUNNER_TEMP/browser"
+            ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/browser/chromium"
+            echo "$RUNNER_TEMP/browser" >> "$GITHUB_PATH"
+          else
+            python -m playwright install --with-deps chromium
+          fi
       - run: python -m pytest -q
 
   d1-local:
@@ -37,6 +45,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: python build.py && python d1_export.py
+      - run: node --test tests/worker.test.mjs
       - name: Vérifier le double import D1 et les réponses du Worker local
         run: |
           npm install --prefix "$RUNNER_TEMP/worker" --no-audit --no-fund wrangler@4.177.0
@@ -80,3 +89,10 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || exit 1
           export PATH="$RUNNER_TEMP/worker/node_modules/.bin:$PATH"
           python d1_sync.py --remote-dev
+      - name: Publier le Worker de test
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: '"$RUNNER_TEMP/worker/node_modules/.bin/wrangler" deploy --config cloudflare/remote.toml'
+      - run: python cloudflare/verify.py dev

@@ -1,6 +1,7 @@
-"""Synchronise uniquement le miroir de développement. Local par défaut."""
+"""Synchronise les prix dans D1. Local par défaut."""
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 import subprocess
@@ -30,17 +31,34 @@ def run(*args):
         step = "import SQL" if "--file" in args else args[0]
         raise RuntimeError(f"Wrangler D1 {step} ({proc.returncode}) · "
                            + ", ".join(codes + hints))
+    # Wrangler peut mêler la progression de l’import à la sortie JSON.
+    # Pour un fichier, sync() contrôle systématiquement les écritures par relecture.
+    if "--file" in args:
+        return None
     return json.loads(proc.stdout)
 
 
-def dev_config(folder, databases):
-    matches = [item["uuid"] for item in databases if item["name"] == "vrai-prix-dev"]
+def remote_config(folder, databases, production=False):
+    name = "vrai-prix-prod" if production else "vrai-prix-dev"
+    matches = [item["uuid"] for item in databases if item["name"] == name]
     if len(matches) != 1 or not UUID(matches[0]).int:
-        raise ValueError("Base unique vrai-prix-dev requise")
-    template = CONFIG.read_text(encoding="utf-8").replace('main = "worker.mjs"', '')
-    config = folder / "wrangler.toml"
-    config.write_text(template.replace(str(UUID(int=0)), str(UUID(matches[0]))), encoding="utf-8")
+        raise ValueError(f"Base unique {name} requise")
+    template = CONFIG.with_name("deploy.toml") if production else CONFIG
+    content = template.read_text(encoding="utf-8").replace("workers_dev = false", "workers_dev = true")
+    config = folder / "remote.toml"
+    config.write_text(content.replace(str(UUID(int=0)), str(UUID(matches[0]))), encoding="utf-8")
     return config
+
+
+def prepare_remote(production):
+    if production and os.environ.get("GITHUB_REF") != "refs/heads/main":
+        raise RuntimeError("Production réservée à main")
+    databases = run("list")
+    if production and not any(item["name"] == "vrai-prix-prod" for item in databases):
+        subprocess.run(["wrangler", "d1", "create", "vrai-prix-prod", "--location", "weur", "--no-update-config"],
+                       check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        databases = run("list")
+    return remote_config(CONFIG.parent, databases, production)
 
 
 def sync(source, folder, execute):
@@ -75,20 +93,26 @@ def sync(source, folder, execute):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--remote-dev", action="store_true", help="Base distante vrai-prix-dev uniquement")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--remote-prod", action="store_true")
+    target.add_argument("--remote-dev", action="store_true", help="Base distante vrai-prix-dev uniquement")
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        config = dev_config(folder, run("list")) if args.remote_dev else CONFIG
+        remote = args.remote_dev or args.remote_prod
+        config = prepare_remote(args.remote_prod) if remote else CONFIG
 
         def execute(*options):
             result = run("execute", "DB", "--config", str(config),
-                         "--remote" if args.remote_dev else "--local", *options)
+                         "--remote" if remote else "--local", *options)
+            if "--file" in options:
+                return
             if not result or not all(item.get("success") for item in result):
                 raise RuntimeError("Échec d’une requête D1")
             return result
 
-        sync(Path("docs/api/v1"), folder, execute)
+        source = Path("cloudflare-dist" if args.remote_prod else "docs")
+        sync(source / "api/v1", folder, execute)
 
 
 if __name__ == "__main__":
