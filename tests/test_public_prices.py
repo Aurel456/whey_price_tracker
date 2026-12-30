@@ -80,8 +80,17 @@ def test_yesterday_never_ranked_as_today(monkeypatch, tmp_path):
     cfg.prices_path.write_text(cfg.prices_path.read_text().replace(date.today().isoformat(), yesterday))
     core.generate_comparatif([cfg])
     page = (tmp_path / core.COMPARATIF_DOCS).read_text(encoding="utf-8")
-    assert 'id="catalogue" type="application/json">[]' in page
-    assert "Prix non actualisés" in page
+    def catalogue():
+        page = (tmp_path / core.COMPARATIF_DOCS).read_text(encoding="utf-8")
+        return json.loads(page.split('id="catalogue" type="application/json">')[1].split('</script>')[0])
+
+    assert f'data-snapshot="{yesterday}"' in page
+    assert [o["date"] for o in catalogue()] == [yesterday]
+    # Dès le premier relevé frais, les boutiques en retard sortent du classement.
+    fresh = replace(m.NM, slug="fresh")
+    core.append_rows([dict(offer("")[0], type_produit="creatine", cout_kg_creatine=40)], fresh)
+    core.generate_comparatif([cfg, fresh])
+    assert [o["date"] for o in catalogue()] == [date.today().isoformat()]
     api = json.loads(core.generate_api([cfg]).read_text(encoding="utf-8"))
     item = api["products"][0]["sizes"][0]
     assert item["stale"] and not item["inStock"] and item["rank"] is None

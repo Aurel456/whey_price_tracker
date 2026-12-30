@@ -1,7 +1,6 @@
 """Identité commune aux pages statiques, utilisable hors ligne."""
 
 from base64 import b64encode
-from datetime import date
 from pathlib import Path
 import json
 from guide_art import draw
@@ -121,9 +120,9 @@ def compare(snaps, kinds, match_html, today_str):
                                native="native" in item["wheyTypes"], protein=item["prot"], epa=item["epa"], dha=item["dha"],
                                cost=metric, date=item["date"], url=item["url"],
                                history=snap["recent"].get(key, []), lows=snap["lows"].get(key, {})))
-    latest = date.today().isoformat()
+    latest = max(s["dates"][-1] for s in snaps)
     missing = [s["cfg"].brand for s in snaps if s["dates"][-1] < latest]
-    coverage = ("<p class='fine'>Prix non actualisés et exclus du classement du jour pour "
+    coverage = ("<p class='fine'>Marchands absents de ce relevé et exclus du classement · "
                 + ", ".join(missing) + ". <a href='#sites'>Consulter les historiques</a></p>") if missing else ""
     krc_note = ""
     if any(s["cfg"].slug == "krc" for s in snaps):
@@ -139,11 +138,11 @@ def compare(snaps, kinds, match_html, today_str):
         for key, name, art in [("whey", "Protéines", "soja-whey"), ("creatine", "Créatine", "creatine"),
                                ("omega3", "Oméga-3", "omega-3")]
     )
-    return f"""<section id="compare"><div class="wrap">
+    return f"""<section id="compare" data-snapshot="{latest}"><div class="wrap">
     <div class="compare-title"><h2>Le comparateur<span>.</span></h2>
     <label class="lookup"><svg viewBox="0 0 24 24" width="21" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     <input id="find-offer" type="search" aria-label="Rechercher dans la catégorie" placeholder="Rechercher un produit…"></label></div>
-    <p class="how">D’abord le prix du jour, puis les meilleurs prix observés sur 90 ou 180 jours. Relevé du <b>{today_str}</b>. Les ventes limitées sont signalées en orange. Les ruptures sont exclues.</p>{coverage}
+    <p class="how">Relevé du <b>{today_str}</b>. Compare les derniers prix aux minimums sur 90 ou 180 jours. Les ventes limitées sont en orange. Les ruptures sont exclues. <b id="freshness"></b></p>{coverage}
     <div class="switches">{buttons}</div>
     <div class="controls"><select id="tier" aria-label="Gamme de protéines"></select>
     <select id="vendor" aria-label="Marchand"></select>
@@ -151,7 +150,7 @@ def compare(snaps, kinds, match_html, today_str):
     <div class="stockbar"><div class="availability"><strong id="amount" role="status"></strong>
     <progress id="progress" aria-label="Formats affichés" max="1" value="0"></progress></div>
     <div class="period" role="group" aria-label="Classer par prix">
-    <button data-window="0" aria-pressed="true">Prix du jour</button>
+    <button data-window="0" aria-pressed="true">Dernier prix</button>
     <button data-window="90" aria-pressed="false">Min. 90 j</button>
     <button data-window="180" aria-pressed="false">Min. 180 j</button></div></div>
     <p id="period-note" class="fine"></p>

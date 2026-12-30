@@ -1,5 +1,6 @@
 """Parcours sur les pages générées, sans appel aux marchands."""
 import shutil
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,8 @@ def test_compare_mobile_and_favorites(tmp_path, monkeypatch):
         for file in ("index.html", cfg.reco_docs):
             page.route(f"https://localhost/{file}", lambda route:
                        route.fulfill(path=tmp_path / route.request.url.split("/")[-1]))
+        noon = datetime.combine(date.today(), datetime.min.time(), timezone.utc) + timedelta(hours=12)
+        page.clock.set_fixed_time(noon)
         page.goto("https://localhost/index.html")
         assert page.inner_text("#amount") == "2 / 2 formats en stock"
         assert page.input_value("#tier") == ""
@@ -41,6 +44,17 @@ def test_compare_mobile_and_favorites(tmp_path, monkeypatch):
             assert "1 relevé" in page.locator(".low").first.inner_text()
         assert page.evaluate("document.documentElement.scrollWidth") <= 320
         page.click('[data-window="0"]')
+        page.clock.set_fixed_time(noon + timedelta(days=1))
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        assert "au relevé du" in page.inner_text("#amount")
+        assert page.inner_text('[data-window="0"]') == "Dernier prix"
+        assert "à vérifier" in page.inner_text("#freshness")
+        assert page.locator(".offer").count() == 2
+        page.select_option("#tier", "basique")
+        page.fill("#find-offer", "introuvable")
+        assert page.inner_text("#amount") == "Aucun format"
+        page.click("#clear")
+        assert page.locator(".offer").count() == 2
         page.select_option("#tier", "basique")
         page.fill("#find-offer", "soja")
         page.click(".found")

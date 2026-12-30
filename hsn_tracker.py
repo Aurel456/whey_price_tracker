@@ -3382,9 +3382,10 @@ def generate_comparatif(sites: list) -> None:
         return
 
     all_dates = sorted({d for s in snaps for d in s["dates"]})
-    reference = date.today().isoformat()
-    today_str = date.fromisoformat(all_dates[-1]).strftime("%d/%m/%Y")
-    # Ne pas présenter un ancien stock ou un stock inconnu comme disponible.
+    # Un déploiement avant la collecte doit conserver la dernière journée publiée.
+    # Les boutiques en retard ne participent pas au classement de cette journée.
+    reference = all_dates[-1]
+    today_str = date.fromisoformat(reference).strftime("%d/%m/%Y")
     for snap in snaps:
         snap["items"] = [it for it in snap["items"]
                          if it["date"] == reference and (it["en_stock"] is True or it["limited"])]
@@ -3496,7 +3497,7 @@ def generate_comparatif(sites: list) -> None:
         # ── Explorer par site
         site_cards = "".join(
             f"<div class='site-card'><h3>{_esc(s['cfg'].brand)}</h3>"
-            f"<div class='vs-sub'>{_esc(s['cfg'].site_domain)} · {s['n_produits']} au classement du jour</div>"
+            f"<div class='vs-sub'>{_esc(s['cfg'].site_domain)} · {s['n_produits']} au classement du {today_str}</div>"
             f"<p class='site-blurb'>{_esc(SITE_BLURBS.get(s['cfg'].name, ''))}</p>"
             f"<div class='site-links'><a class='cta sm' href='{reco_href(s['cfg'])}'>Recommandations</a>"
             f"<a class='cta sm ghost' href='{dash_href(s['cfg'])}'>Historique des prix</a></div></div>"
