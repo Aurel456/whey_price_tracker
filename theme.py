@@ -151,7 +151,7 @@ def compare(snaps, kinds, match_html, today_str):
     <div class="compare-title"><h2>Le comparateur<span>.</span></h2>
     <label class="lookup"><svg viewBox="0 0 24 24" width="21" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>
     <input id="find-offer" type="search" aria-label="Rechercher dans la catégorie" placeholder="Rechercher un produit…"></label></div>
-    <p class="how">Dernière collecte le <b>{today_str}</b>. KRC Nutrition, Raptor Nutrition et AM Nutrition sont relevés le lundi. Les prix restent visibles 7 jours, puis passent dans l’historique. <b id="freshness"></b></p>{coverage}
+    <p class="how">Dernière collecte le <b>{today_str}</b>. KRC Nutrition, Raptor Nutrition et AM Nutrition sont relevés le lundi. Les teneurs HSN proviennent de la fiche produit et peuvent varier selon le parfum. Les prix restent visibles 7 jours, puis passent dans l’historique. <b id="freshness"></b></p>{coverage}
     <div class="switches">{buttons}</div>
     <div id="tier" role="group" aria-label="Gamme de protéines">{range_buttons}</div>
     <div class="controls">

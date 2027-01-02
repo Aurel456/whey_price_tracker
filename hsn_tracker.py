@@ -1122,7 +1122,7 @@ _STOCK_CHECK_JS = r"""() => {
 }"""
 
 
-def configured_weights(config, product_id):
+def configured_weights(config, product_id, *, details=False):
     """Variantes du produit principal, pour le parfum affiché par défaut."""
     if not config or not product_id:
         return None
@@ -1131,14 +1131,15 @@ def configured_weights(config, product_id):
     if str(config.get("productId")) != str(product_id) and not selected:
         return None
     attrs = config.get("attributes", {})
-    weight = next((k for k, a in attrs.items() if a.get("code") == "content_weight"), None)
+    weight = next((k for k, a in attrs.items() if a.get("code") in ("content_weight", "content_size")), None)
     if not weight:
         return None
     defaults = selected or config.get("defaultValues") or {}
     result = []
     for option in attrs[weight]["options"]:
         label = option["label"].strip()
-        if not SIZE_KG_RE.fullmatch(label):
+        kg = _parse_size_kg(label) if SIZE_KG_RE.fullmatch(label) else None
+        if not kg and not re.fullmatch(r"\d+ softgels|\d+ml|1 boîte \(\d+x\d+g\)", label):
             continue
         oid = str(option["id"])
         # Une taille peut référencer plusieurs dizaines de parfums à des prix différents.
@@ -1146,7 +1147,11 @@ def configured_weights(config, product_id):
                    if config["index"].get(str(pid), {}).get(weight) == oid
                    and all(defaults.get(k) and config["index"][str(pid)].get(k) == defaults[k]
                            for k in attrs if k != weight)]
-        available = config.get("salable", {}).get(weight, {}).get(oid)
+        available = ((config.get("salable") or {}).get(weight) or {}).get(oid)
+        if available is None and len(matches) == 1:
+            excluded = ((config.get("notSalable") or {}).get(weight) or {}).get(oid, {})
+            if matches[0] in (excluded.values() if isinstance(excluded, dict) else excluded):
+                available = []
         if len(matches) != 1 or not isinstance(available, list):
             continue
         pid = matches[0]
@@ -1156,8 +1161,19 @@ def configured_weights(config, product_id):
         if not (0 < amount < 100000) or qty is None or stock != (qty > 0):
             continue
         price = f"{amount:.2f}"
-        result.append({"size": label.replace(" ", ""), "price": price, "en_stock": stock,
-                       "px_kg": f"{float(price) / _parse_size_kg(label):.2f}"})
+        row = {"size": label.replace(" ", "") if kg else label, "price": price, "en_stock": stock}
+        if kg:
+            row["px_kg"] = f"{float(price) / kg:.2f}"
+        if details:
+            info = config.get("additionalInfo", {}).get(pid, {})
+            portions = re.search(r"Port\.: *(\d+)", info.get("servs") or "")
+            expiry = re.search(r"\d{2}/\d{2}/\d{4}", info.get("expiry_date") or "")
+            if expiry:
+                row["ddm"] = expiry[0]
+            if portions and int(portions[1]):
+                row["portions"] = int(portions[1])
+                row["cout_portion"] = round(float(price) / row["portions"], 2)
+        result.append(row)
     return result
 
 

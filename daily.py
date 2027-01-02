@@ -18,7 +18,7 @@ def hsn_today():
     if build.core.health_report([cfg])[0]:
         print("HSN · relevé du jour déjà validé")
         return 0
-    code = subprocess.run([sys.executable, "hsn_tracker.py"], stdout=subprocess.DEVNULL,
+    code = subprocess.run([sys.executable, "hsn_catalogue.py"],
                           stderr=subprocess.DEVNULL).returncode
     if code or not build.core.health_report([cfg])[0]:
         print(f"::error::HSN · collecte quotidienne incomplète (code {code})")
