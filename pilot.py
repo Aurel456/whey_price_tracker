@@ -36,6 +36,8 @@ def manifest(live=False):
             if not formats or not url.startswith("https://"):
                 raise ValueError(f"{cfg.slug} · référence incomplète")
             page = dict(site=cfg.slug, url=url, formats=formats)
+            if live and cfg.slug in build.WEEKLY:
+                page["weekly"] = True
             if cfg.slug == "krc":
                 page["label"] = KRC_LABELS[url.split("/")[-1]][1]
             pages.append(page)

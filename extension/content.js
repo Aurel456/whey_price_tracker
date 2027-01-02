@@ -537,7 +537,7 @@
         cout_reel: Number(s.metric.toFixed(m.decimals)), rang: s.rank ? `${s.rank}/${s.of}` : null,
         plus_bas_90j_eur: s.min90, au_plus_bas: s.price <= s.min90 + 1e-9, tags: p.tags,
         temps_fort_promo: s.promo ? { evenement: s.promo.event, plus_bas_30j_avant_eur: s.promo.ref } : null,
-        deja_consulte: Boolean(seen[p.key]), url: p.url,
+        deja_consulte: Boolean(seen[p.key]), url: s.url || p.url,
       })),
       produits_consultes: Object.values(seen).sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 10).map((i) => ({
         nom: i.name, site: data.sites[i.site]?.name, type: i.type,
@@ -580,7 +580,7 @@
     const li = list.slice(0, RECO_SHOWN).map(({ p, s }, idx) => {
       const low = s.min90 != null && s.price <= s.min90 + 1e-9;
       const promo = s.promo ? promoChip(s, s.price) : '';
-      return `<li><div class="top"><span><span class="idx">${idx + 1}</span><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a>${s.limited ? '<span class="chip warn">Vente limitée · 12 h</span>' : ''}${
+      return `<li><div class="top"><span><span class="idx">${idx + 1}</span><a href="${esc(s.url || p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a>${s.limited ? '<span class="chip warn">Vente limitée · 12 h</span>' : ''}${
         seen[p.key] ? '<span class="tag seen">déjà vu</span>' : ''}</span>
           <span class="metric">${num(s.metric, m.decimals)} €</span></div>
         <div class="bot"><span class="sub">${esc(data.sites[p.site]?.name || p.site)} · ${esc(s.size)} · ${num(s.price)} €${

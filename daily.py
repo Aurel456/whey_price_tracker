@@ -9,14 +9,25 @@ import sys
 
 import build
 
-RECHECK = {"hsn", "nutripure", "nutrimuscle", "decathlon", "protealpes"}
+RECHECK = {"nutripure", "nutrimuscle", "decathlon", "protealpes"}
 STATE = build.core.DATA_DIR / "collection_pauses.csv"
 
 
+def hsn_today():
+    cfg = build.core.HSN_CFG
+    if build.core.health_report([cfg])[0]:
+        print("HSN · relevé du jour déjà validé")
+        return 0
+    code = subprocess.run([sys.executable, "hsn_tracker.py"], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode
+    if code or not build.core.health_report([cfg])[0]:
+        print(f"::error::HSN · collecte quotidienne incomplète (code {code})")
+        return code or 1
+    print("HSN · relevé du jour validé")
+    return 0
+
+
 def attempt(cfg):
-    if cfg.slug == "hsn":
-        return subprocess.run([sys.executable, "hsn_tracker.py"], stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL).returncode
     return build.public_prices.run({cfg: build.CATALOGUES[cfg]})
 
 
@@ -61,18 +72,24 @@ def recheck(today, path):
     return int(failed)
 
 
+def regular_catalogues(today):
+    return {cfg: pages for cfg, pages in build.CATALOGUES.items()
+            if cfg.slug not in RECHECK and (cfg.slug not in build.WEEKLY or today.weekday() == 0)}
+
+
 def worker_missing(source, today):
     """Un secours Python réussi ne doit pas masquer une panne de la collecte D1."""
     records = json.loads(Path(source).read_text(encoding="utf-8")) if source else []
-    return [cfg.slug for cfg, pages in build.CATALOGUES.items() if cfg.slug not in RECHECK
-            and sum(r["site"] == cfg.slug and r["day"] == today.isoformat()
+    return [cfg.slug for cfg, pages in regular_catalogues(today).items()
+            if sum(r["site"] == cfg.slug and r["day"] == today.isoformat()
                     and r["status"] == "ok" for r in records) != len(pages)]
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["hsn"]:
+        sys.exit(hsn_today())
     if sys.argv[1:] == ["regular"]:
-        sys.exit(build.public_prices.run({c: p for c, p in build.CATALOGUES.items()
-                                          if c.slug not in RECHECK}))
+        sys.exit(build.public_prices.run(regular_catalogues(date.today())))
     if sys.argv[1:] == ["check"]:
         with STATE.open(encoding="utf-8") as f:
             pauses = {r["site"]: date.fromisoformat(r["next_check"]) for r in csv.DictReader(f)}

@@ -4,6 +4,8 @@ export async function run(db,pages,index,now,fetcher=fetch,pilot=false) {
   const table = pilot ? 'vp_pilot' : 'vp_collection';
   const page = pages[index];
   if (!page) return {status:'unknown'};
+  // À midi à Paris, la date UTC est la même, été comme hiver.
+  if (page.weekly && now.getUTCDay() !== 1) return {status:'skipped'};
   const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(now);
   const claim = await db.prepare(`INSERT OR IGNORE INTO ${table}(day,site,idx,status)
     SELECT ?,?,?,'started' WHERE NOT EXISTS

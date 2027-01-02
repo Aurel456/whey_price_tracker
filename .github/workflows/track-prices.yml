@@ -49,14 +49,14 @@ jobs:
         run: npm install --prefix "$RUNNER_TEMP/worker" --no-audit --no-fund wrangler@4.177.0
 
       - name: Cache Playwright browsers
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' || startsWith(github.event.head_commit.message, '[hsn]')
         uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}
 
       - name: Install Playwright Chromium
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' || startsWith(github.event.head_commit.message, '[hsn]')
         run: python -m playwright install --with-deps chromium
 
       - name: Cache des offres publiques à revalider
@@ -81,7 +81,14 @@ jobs:
           python worker_prices.py
           echo "VP_COLLECTION=$VP_COLLECTION" >> "$GITHUB_ENV"
 
-      - name: Run trackers (onze marchands)
+      - name: Vérifier HSN sur GitHub
+        id: hsn
+        if: github.event_name != 'push' || startsWith(github.event.head_commit.message, '[hsn]')
+        continue-on-error: true
+        run: |
+          python daily.py hsn || { status=$?; grep "^HSN · " "$GITHUB_STEP_SUMMARY" || true; exit "$status"; }
+
+      - name: Collecter les autres marchands prévus
         id: track
         if: github.event_name != 'push'
         # Une exécution par source. Les sorties brutes des navigateurs peuvent
@@ -117,7 +124,7 @@ jobs:
       # Seules les données sont versionnées. Les pages sont reconstruites à chaque
       # run et publiées en artefact Pages (pas de HTML de 2 Mo committé par jour).
       - name: Commit and push prices
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' || startsWith(github.event.head_commit.message, '[hsn]')
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -199,6 +206,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           WRANGLER_SEND_METRICS: 'false'
         run: '"$RUNNER_TEMP/worker/node_modules/.bin/wrangler" deploy --config wrangler.toml'
+
+      - name: Signaler une collecte HSN manquante après publication
+        if: always() && steps.hsn.outcome == 'failure'
+        run: exit 1
 
       - name: Health check
         if: always() && github.event_name != 'push'

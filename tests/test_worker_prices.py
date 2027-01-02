@@ -34,3 +34,7 @@ def test_records_complete_and_today_only(monkeypatch):
                    dict(rows_json=json.dumps([dict(values[0], price=-1)]))]:
         with pytest.raises(ValueError):
             wp.convert(cfg, pages, [dict(entry, **change)])
+
+
+def test_weekly_manifest():
+    assert {p["site"] for p in manifest(True) if p.get("weekly")} == {"krc", "raptor", "amnutrition"}

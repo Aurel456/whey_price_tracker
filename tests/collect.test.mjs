@@ -44,3 +44,13 @@ test('Une réservation refusée ne déclenche aucun GET',async()=>{
   assert.equal(result.status,'skipped');
   assert.equal(calls,0);
 });
+test('Les fiches hebdomadaires ne réservent un créneau que le lundi',async()=>{
+  for (const monday of ['2027-01-04T11:00:00Z','2027-07-05T10:00:00Z']) {
+    let claims=0;
+    const db={prepare(){claims++;return {bind(){return {run:async()=>({meta:{changes:0}})}}}}};
+    for(let i=0;i<7;i++){
+      await run(db,[{...page,weekly:true}],0,new Date(Date.parse(monday)+i*86400000));
+      assert.equal(claims,1);
+    }
+  }
+});

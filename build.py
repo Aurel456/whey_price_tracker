@@ -15,6 +15,7 @@ Usage:
 """
 
 from datetime import date, timedelta
+import json
 import os
 import sys
 
@@ -31,6 +32,7 @@ import myprotein_tracker as mp
 from nutripure_tracker import NP_CFG
 from history_export import export_history
 
+WEEKLY = {"krc", "raptor", "amnutrition"}  # lundi à midi, heure de Paris
 CATALOGUES = {}
 for tracker in (krc_raptor, nutripure_tracker, merchants_tracker, decathlon_tracker, protealpes_am):
     CATALOGUES.update(tracker.catalogues())
@@ -38,11 +40,22 @@ for tracker in (krc_raptor, nutripure_tracker, merchants_tracker, decathlon_trac
 SITES = [core.HSN_CFG, mp.MP_CFG, *CATALOGUES]
 
 
+def check_catalogue(html, api):
+    raw = html.split('<script id="catalogue" type="application/json">', 1)[1].split('</script>', 1)[0]
+    offers = {(s["url"], s["size"], s["date"], s["price"])
+              for product in api["products"] for s in product["sizes"]}
+    for item in json.loads(raw):
+        if (item["url"], item["size"], item["date"], item["price"]) not in offers:
+            raise ValueError(f"Comparateur et API en désaccord pour {item['brand']} · {item['size']}")
+
+
 def build_site() -> None:
     for cfg in SITES:
         core.generate_dashboard(cfg=cfg)   # écrit aussi la page reco du site
     core.generate_comparatif(SITES)
-    core.generate_api(SITES)
+    api = core.generate_api(SITES)
+    check_catalogue((core.DOCS_DIR / "index.html").read_text(encoding="utf-8"),
+                    json.loads(api.read_bytes()))
     export_history(SITES)
     guides.generate(core, SITES)
 
@@ -69,17 +82,35 @@ def recover(slugs):
     return public_prices.run(pending)
 
 
+def weekly_snapshot(rows, pages, today):
+    for offset in range(today.weekday() + 1):
+        day = today - timedelta(days=offset)
+        if complete_snapshot(rows, pages, day):
+            return day
+    return None
+
+
 def health(pauses=None) -> int:
     pauses = pauses or {}
     refused = dict(entry.split(":", 1) for entry in os.getenv("REFUSED", "").split())
     blocked = {cfg: refused[cfg.slug] for cfg in SITES
                if cfg in CATALOGUES and refused.get(cfg.slug) in ("403", "429")}
-    ok, lines = core.health_report([cfg for cfg in SITES if cfg not in blocked and cfg.slug not in pauses])
+    today = date.today()
+    weekly = [cfg for cfg in SITES if cfg.slug in WEEKLY]
+    ok, lines = core.health_report([cfg for cfg in SITES
+                                    if cfg not in blocked and cfg.slug not in pauses and cfg not in weekly])
+    for cfg in weekly:
+        last = weekly_snapshot(core.load_rows(cfg), CATALOGUES[cfg], today)
+        status = f"✅ Relevé hebdomadaire du {last}" if last else "❌ Relevé manquant depuis lundi"
+        lines.append(f"| {cfg.brand} | — | — | {status} |")
+        if not last:
+            ok = False
     for cfg in SITES:
         if cfg.slug in pauses:
             lines.append(f"| {cfg.brand} | — | — | ⏸ Accès limité, prochain essai le {pauses[cfg.slug]} |")
-    today = date.today()
     for cfg, code in blocked.items():
+        if cfg in weekly:
+            continue
         rows = core.load_rows(cfg)
         for day in (today, today - timedelta(days=1)):
             if complete_snapshot(rows, CATALOGUES[cfg], day):

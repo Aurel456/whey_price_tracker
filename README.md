@@ -84,13 +84,13 @@ KRC rouvre les commandes à midi et les suspend lorsque la capacité quotidienne
 
 `.github/workflows/track-prices.yml`, tous les jours à 12 h 17 (heure de Paris) :
 
-1. lance MyProtein, importe les cinq catalogues Cloudflare avec secours Python et vérifie les marchands intermittents via `daily.py`
+1. lance MyProtein, importe les catalogues Cloudflare prévus ce jour avec secours Python et vérifie les marchands intermittents via `daily.py`
 2. `python build.py` reconstruit `docs/` ;
 3. committe `data/` ;
 4. publie `docs/` sur GitHub Pages (source « GitHub Actions » dans Settings → Pages) ;
 5. signale les erreurs de collecte et les chutes anormales de couverture dans le bilan GitHub.
 
-HSN, Nutripure, Nutrimuscle, Decathlon et Protéalpes repassent en collecte quotidienne dès un relevé valide. Après un refus d’accès, le prochain essai est inscrit dans `data/collection_pauses.csv` à sept jours. Une nouvelle interruption après rétablissement déclenche une alerte, les refus répétés pendant la pause restent visibles dans le résumé. Une erreur technique reste bloquante pour le bilan. Les six autres marchands gardent leurs contrôles quotidiens. Les prix de la veille ne sont jamais recopiés au jour courant.
+HSN est vérifié chaque jour sur GitHub Actions. Un refus coupe la collecte HSN pour la journée et apparaît dans le bilan. Nutripure, Nutrimuscle, Decathlon et Protéalpes repassent en collecte quotidienne dès un relevé valide. Après un refus d’accès, le prochain essai est inscrit dans `data/collection_pauses.csv` à sept jours. Une nouvelle interruption après rétablissement déclenche une alerte, les refus répétés pendant la pause restent visibles dans le résumé. Une erreur technique reste bloquante pour le bilan. KRC Nutrition, Raptor Nutrition et AM Nutrition sont relevés le lundi à partir de midi, heure de Paris. Le secours Python suit le même calendrier. Le contrôle quotidien vérifie la présence d’un relevé complet depuis lundi. MyProtein, Bulk et ESN gardent leur cadence quotidienne. Les prix de la veille ne sont jamais recopiés au jour courant.
 
 Un push qui modifie le code de génération republie le site sans re-scraper. `tests.yml` lance pytest à chaque push.
 

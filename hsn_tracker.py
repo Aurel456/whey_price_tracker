@@ -898,9 +898,15 @@ class MerchantRefused(Exception):
     """Suspend le relevé entier du marchand sans écrire de données partielles."""
 
 
-async def catalogue_page(browser):
+async def catalogue_page(browser, *, hsn=False):
+    agent = "VraiPrix/1.0 (+https://vrai-prix.atilago.workers.dev/)"
+    if hsn:
+        # Conserver la version réelle du moteur et identifier le collecteur.
+        session = await browser.new_browser_cdp_session()
+        agent = (await session.send("Browser.getVersion"))["userAgent"] + " " + agent
+        await session.detach()
     context = await browser.new_context(
-        user_agent="VraiPrix/1.0 (+https://vrai-prix.atilago.workers.dev/)",
+        user_agent=agent,
         locale="fr-FR", timezone_id="Europe/Paris",
         viewport={"width": 1366, "height": 900}, service_workers="block",
     )
@@ -3710,7 +3716,7 @@ def generate_api(sites: list) -> Path:
                 "ranked": kind != "whey" or it["categorie"] == "Whey",
             })
             offer = {
-                "size": it["taille"], "price": it["prix"], "metric": metric,
+                "size": it["taille"], "price": it["prix"], "metric": metric, "url": it["url"],
                 "stale": it["date"] != today,
                 "limited": it["limited"] and it["date"] == today,
                 "inStock": it.get("en_stock") is True and it["date"] == today, "date": pts[-1][0],
@@ -3740,7 +3746,7 @@ def generate_api(sites: list) -> Path:
         # côté extension : [coût réel, clé produit, taille].
         ranking[family] = [[m, prod["key"], offer["size"]] for _, m, offer, prod in pool]
         best[family] = [
-            {"key": prod["key"], "site": prod["site"], "url": prod["url"], "name": prod["name"],
+            {"key": prod["key"], "site": prod["site"], "url": offer["url"], "name": prod["name"],
              "size": offer["size"], "price": offer["price"], "metric": m, "limited": offer["limited"]}
             for _, m, offer, prod in pool[:5]
         ]
@@ -3879,8 +3885,8 @@ async def main():
     print(f"{'='*62}")
 
     async with async_playwright() as p:
-        browser = await p.chromium.launch()
-        page = await catalogue_page(browser)
+        browser = await p.chromium.launch(channel="chromium")
+        page = await catalogue_page(browser, hsn=True)
         print("\nCollecte des URLs produits...")
         product_urls = await get_product_urls(page, CATEGORY_URLS)
         # Inclure les URLs supplémentaires + oméga-3 + créatine (déduplication)
@@ -3928,5 +3934,10 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except MerchantRefused as error:
-        print(f"HSN · {error}, aucun prix écrit")
+        reason = str(error) if str(error) in ("HTTP 403", "HTTP 429") else "page de refus"
+        message = f"HSN · {reason}, aucun prix écrit"
+        print(message)
+        if os.getenv("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                print(message, file=summary)
         sys.exit(3)
