@@ -15,14 +15,19 @@ from krc_raptor import KRC_LABELS
 
 DIR = Path("cloudflare")
 CONFIG = DIR / "pilot.generated.toml"
-TABLE = """CREATE TABLE IF NOT EXISTS vp_pilot (
+TABLE = """CREATE TABLE IF NOT EXISTS vp_collection (
  day TEXT NOT NULL, site TEXT NOT NULL, idx INTEGER NOT NULL,
  status TEXT NOT NULL, rows_json TEXT, PRIMARY KEY(day,idx))"""
 
 
-def manifest():
+LIVE = {'krc', 'raptor', 'esn', 'bulk', 'amnutrition'}
+
+
+def manifest(live=False):
     pages = []
     for cfg, catalogue in build.CATALOGUES.items():
+        if live and cfg.slug not in LIVE:
+            continue
         rows = core.load_rows(cfg)
         latest = max(r["Date"] for r in rows)
         for url in catalogue:
@@ -37,15 +42,26 @@ def manifest():
     return pages
 
 
-def configure(remote):
-    pages = manifest()
+def configure(remote, live=False):
+    pages = manifest(live)
+    if live and len(pages)>14:
+        raise ValueError("Planning à étendre avant de déployer")
     (DIR / "pages.generated.mjs").write_text("export default " + json.dumps(pages) + ";\n")
-    config = d1_sync.prepare_remote(False) if remote else d1_sync.CONFIG
-    content = config.read_text().replace('main = "worker.mjs"', 'main = "pilot.mjs"')
-    content = content.replace('"vrai-prix-d1-dev"', '"vrai-prix-collecte-dev"')
-    CONFIG.write_text(content + f'\n[vars]\nEXPIRES = "{int(time.time()+900)*1000}"\n')
+    config = d1_sync.prepare_remote(live) if remote else (
+        DIR / "deploy.toml" if live else d1_sync.CONFIG)
+    if live:
+        content = config.read_text().split("[assets]")[0]
+        content = content.replace('name = "vrai-prix"', 'name = "vrai-prix-collecte"')
+        content = content.replace('workers_dev = true', 'workers_dev = false')
+        content = content.replace('../cloudflare/worker.mjs', 'scheduled.mjs')
+        content += '\n[triggers]\ncrons = ["0-14 10,11 * * *"]\n'
+    else:
+        content = config.read_text().replace('main = "worker.mjs"', 'main = "pilot.mjs"')
+        content = content.replace('"vrai-prix-d1-dev"', '"vrai-prix-collecte-dev"')
+        content += f'\n[vars]\nEXPIRES = "{int(time.time()+900)*1000}"\n'
+    CONFIG.write_text(content)
     d1_sync.run("execute", "DB", "--config", str(CONFIG), "--remote" if remote else "--local",
-                "--command", TABLE)
+                "--command", TABLE if live else TABLE.replace("vp_collection", "vp_pilot"))
 
 
 def deploy():
@@ -77,6 +93,21 @@ def deploy():
         time.sleep(1.5)
 
 
+def validate():
+    import worker_prices
+    config = d1_sync.prepare_remote(False)
+    sql = "SELECT day,site,status,rows_json FROM vp_pilot WHERE day=date('now')"
+    rows = d1_sync.run("execute", "DB", "--remote", "--config", str(config),
+                       "--command", sql)[0]["results"]
+    for cfg, catalogue in build.CATALOGUES.items():
+        if cfg.slug not in LIVE:
+            continue
+        prices = worker_prices.convert(cfg, catalogue, rows)
+        if not prices:
+            raise ValueError(f"{cfg.slug} absent")
+        print(cfg.slug, len(prices), "formats validés sans écriture")
+
+
 def report():
     sql = """SELECT site,status,count(*) AS pages,sum(json_array_length(rows_json)) AS formats
              FROM vp_pilot WHERE day=(SELECT max(day) FROM vp_pilot) GROUP BY site,status"""
@@ -91,5 +122,5 @@ def report():
 if __name__ == "__main__":
     import sys
     mode, = sys.argv[1:]
-    {"local": lambda: configure(False), "prepare": lambda: configure(True),
+    {"validate": validate, "local-live": lambda: configure(False, True), "production": lambda: configure(True, True), "local": lambda: configure(False), "prepare": lambda: configure(True),
      "deploy": deploy, "report": report}[mode]()

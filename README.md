@@ -6,7 +6,7 @@ Relève chaque jour les prix de la nutrition sportive sur [HSNstore.fr](https://
 - Repo : [github.com/Aurel456/whey_price_tracker](https://github.com/Aurel456/whey_price_tracker)
 
 ```text
-GitHub Actions (12 h 03 (heure de Paris))
+Workers Free (12 h, Paris) → D1 → GitHub Actions (12 h 17, Paris)
   hsn_tracker.py ─┐                       ┌─ docs/index.html          accueil comparatif
                   ├─► data/*.csv ─► build.py ─┼─ docs/{hsn,myprotein,nutripure}.html  recommandations
   nutripure_…py ──┤
@@ -82,7 +82,7 @@ Seul `data/` est versionné : chaque relevé ajoute quelques Ko de lignes CSV, d
 
 KRC rouvre les commandes à midi et les suspend lorsque la capacité quotidienne est atteinte. Le lancement est prévu peu après midi, avec ajustement automatique à l’heure d’été et d’hiver. GitHub peut retarder le démarrage. Le statut « Vente limitée » conserve les références KRC disponibles dans le classement même en mode catalogue. Les ruptures produit restent exclues.
 
-`.github/workflows/track-prices.yml`, tous les jours à 12 h 03 (heure de Paris) :
+`.github/workflows/track-prices.yml`, tous les jours à 12 h 17 (heure de Paris) :
 
 1. lance HSN et MyProtein en parallèle avec les neuf catalogues fixes, parcourus successivement par `python build.py --catalogues`
 2. `python build.py` reconstruit `docs/` ;
@@ -244,7 +244,7 @@ L'alias est local au repo (déjà installé sur ta machine). À refaire après u
 
 ## Automatisation cloud (GitHub Actions)
 
-Un workflow [.github/workflows/track-prices.yml](.github/workflows/track-prices.yml) tourne tous les jours à 12 h 03 (heure de Paris) sur les serveurs GitHub. Il :
+Un workflow [.github/workflows/track-prices.yml](.github/workflows/track-prices.yml) tourne tous les jours à 12 h 17 (heure de Paris) sur les serveurs GitHub. Il :
 
 1. Installe Python + Playwright Chromium (avec cache pour aller plus vite)
 2. Lance `hsn_tracker.py`
@@ -378,3 +378,26 @@ Nutrimuscle et Protéalpes sans modifier les CSV. Chaque boutique est interrompu
 au premier échec. Le diagnostic continue sur les autres et renvoie un code non nul
 si un catalogue est incomplet. Sur la branche de migration, GitHub exécute ce
 diagnostic séparément quand le script change. Les tests ordinaires restent hors ligne.
+
+### Collecte Workers Free
+
+Le Worker privé `vrai-prix-collecte` traite KRC, Raptor, ESN, Bulk et AM Nutrition.
+Un déclencheur UTC couvre les deux décalages de Paris. Seul le créneau de midi
+effectue les requêtes, une fiche par minute, KRC en premier. La minute 14 purge
+les résultats intermédiaires de plus de 14 jours. La table `vp_collection` de
+`vrai-prix-prod` protège contre les doublons. Les pages HTML ne sont pas conservées.
+Le collecteur est déployé par `.github/workflows/collector.yml` depuis main.
+
+Le site reste publié par GitHub Actions. Le traitement de 12 h 17 lit les prix
+et disponibilités du jour, vérifie les formats et recalcule les coûts avec la
+dernière composition connue. Un format inconnu ne reçoit jamais les propriétés
+d'un autre. Les nouveaux formats et changements de recette nécessitent une
+nouvelle vérification des fiches Python et un redéploiement du collecteur.
+Sans données Cloudflare pour une boutique, la collecte Python prend le relais.
+Un lot partiel ou refusé ne produit aucune écriture pour cette boutique.
+HSN et MyProtein gardent Playwright. Les quatre autres catalogues restent en Python.
+
+Le pilote manuel sur la branche `migration/workers-free` utilise seulement
+`vrai-prix-dev`. Son accès temporaire expire après quinze minutes. Les résultats
+de test ne sont jamais injectés dans les prix publics. En local, exécuter
+`python pilot.py local-live` puis `wrangler deploy --dry-run --config cloudflare/pilot.generated.toml`.

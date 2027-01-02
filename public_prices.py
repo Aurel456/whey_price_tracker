@@ -17,6 +17,7 @@ from urllib.parse import parse_qsl, urlsplit
 from urllib.request import Request, urlopen
 
 import hsn_tracker as core
+import worker_prices
 
 
 CACHE_DIR = core.ROOT_DIR / ".cache" / "vraiprix"
@@ -182,8 +183,12 @@ def run(catalogues):
     failed = False
     for cfg, pages in catalogues.items():
         try:
-            count = collect(cfg, pages)
-            print(f"{cfg.brand} · {count} formats")
+            count = worker_prices.import_site(cfg, pages)
+            if count is None:
+                count = collect(cfg, pages)
+                print(f"{cfg.brand} · {count} formats · Python")
+            else:
+                print(f"{cfg.brand} · {count} formats · Cloudflare")
         except HTTPError as error:
             error.close()
             print(f"{cfg.brand} · HTTP {error.code}, arrêt pour ce marchand")

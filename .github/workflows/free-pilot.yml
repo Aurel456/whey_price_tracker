@@ -1,13 +1,12 @@
 name: Essai de collecte Workers Free
 on:
-  push:
-    branches: ['migration/workers-free']
-    paths: ['pilot.py', 'cloudflare/collect.mjs', 'cloudflare/pilot.mjs', '.github/workflows/free-pilot.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency: collecte-dev
 jobs:
   pilot:
+    if: github.ref == 'refs/heads/migration/workers-free'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

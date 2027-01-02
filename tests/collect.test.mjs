@@ -30,3 +30,17 @@ test('Un refus ou une redirection arrête la collecte',async()=>{
     assert.equal(count,1);
   }
 });
+
+import {slot,run} from '../cloudflare/slot.mjs';
+test('Un seul créneau par jour, y compris au changement d’heure',()=>{
+  for (const [date,hour] of [['2027-01-02',11],['2027-03-28',10],['2027-10-31',11]]) {
+    for(const utc of [10,11]) assert.equal(slot(Date.parse(date+'T'+utc+':03:00Z')),utc===hour?3:-1);
+  }
+});
+test('Une réservation refusée ne déclenche aucun GET',async()=>{
+  const db={prepare(){return {bind(){return {run:async()=>({meta:{changes:0}})}}}}};
+  let calls=0;
+  const result=await run(db,[page],0,new Date(),()=>{calls++});
+  assert.equal(result.status,'skipped');
+  assert.equal(calls,0);
+});
