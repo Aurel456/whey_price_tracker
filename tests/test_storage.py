@@ -246,3 +246,21 @@ def test_stock_windows_exclude_unavailable_and_old_prices(cfg, monkeypatch):
     assert (lows[90]["cost"], lows[90]["days"]) == (4, 2)
     assert (lows[180]["cost"], lows[180]["days"]) == (2, 4)
     assert len(snapshot["recent"][key]) == 1
+
+
+def test_recover_only_missing_catalogues(cfg, monkeypatch):
+    import build
+
+    pages = {"https://www.test.fr/whey-x": None}
+    monkeypatch.setattr(build, "CATALOGUES", {cfg: pages})
+    calls = []
+    monkeypatch.setattr(build.public_prices, "run", lambda sites: calls.extend(sites) or 0)
+    with pytest.raises(SystemExit):
+        build.recover(["test", "inconnu"])
+    core.append_rows([_scraped(url="https://www.test.fr/whey-x?variant=1")], cfg)
+    assert build.recover(["test"]) == 0
+    assert not calls
+    assert not build.complete_snapshot(core.load_rows(cfg), pages, date.today() + timedelta(days=1))
+    pages["https://www.test.fr/whey-y"] = None
+    assert build.recover(["test", "test"]) == 0
+    assert calls == [cfg]

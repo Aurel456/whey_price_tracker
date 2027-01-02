@@ -1116,6 +1116,45 @@ _STOCK_CHECK_JS = r"""() => {
 }"""
 
 
+def configured_weights(config, product_id):
+    """Variantes du produit principal, pour le parfum affiché par défaut."""
+    if not config or not product_id:
+        return None
+    # Après initialisation, le formulaire contient parfois le SKU sélectionné.
+    selected = config.get("index", {}).get(str(product_id))
+    if str(config.get("productId")) != str(product_id) and not selected:
+        return None
+    attrs = config.get("attributes", {})
+    weight = next((k for k, a in attrs.items() if a.get("code") == "content_weight"), None)
+    if not weight:
+        return None
+    defaults = selected or config.get("defaultValues") or {}
+    result = []
+    for option in attrs[weight]["options"]:
+        label = option["label"].strip()
+        if not SIZE_KG_RE.fullmatch(label):
+            continue
+        oid = str(option["id"])
+        # Une taille peut référencer plusieurs dizaines de parfums à des prix différents.
+        matches = [str(pid) for pid in option["products"]
+                   if config["index"].get(str(pid), {}).get(weight) == oid
+                   and all(defaults.get(k) and config["index"][str(pid)].get(k) == defaults[k]
+                           for k in attrs if k != weight)]
+        available = config.get("salable", {}).get(weight, {}).get(oid)
+        if len(matches) != 1 or not isinstance(available, list):
+            continue
+        pid = matches[0]
+        amount = config["optionPrices"][pid]["finalPrice"]["amount"]
+        qty = config.get("stockQty", {}).get(pid)
+        stock = pid in map(str, available)
+        if not (0 < amount < 100000) or qty is None or stock != (qty > 0):
+            continue
+        price = f"{amount:.2f}"
+        result.append({"size": label.replace(" ", ""), "price": price, "en_stock": stock,
+                       "px_kg": f"{float(price) / _parse_size_kg(label):.2f}"})
+    return result
+
+
 async def scrape_product(page, url: str) -> list:
     results = []
     try:
@@ -1190,6 +1229,12 @@ async def scrape_product(page, url: str) -> list:
         sizes = [s for s in sizes if not SIZE_EXCLUDE_RE.search(s["label"])]
 
         if not sizes:
+            product_id = await page.evaluate(
+                "sel => document.querySelector(sel)?.querySelector('input[name=product]')?.value",
+                _MAIN_FORM_SEL)
+            weights = configured_weights(spconfig, product_id)
+            if weights is not None:
+                return [_enrich_row(dict(row, name=name, url=url), nutri) for row in weights]
             text = await page.evaluate("document.body.innerText")
             port_data = parse_port_line(text)
             # Le premier `[data-price-type=finalPrice]` du document peut être

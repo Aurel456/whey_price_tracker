@@ -156,3 +156,23 @@ def test_mp_plant_protein_falls_back_to_weight():
     variants = [_v("Isolat de soja - 1KG", 19.0), _v("Isolat de soja - 2.5KG", 40.0)]
     out = mp._group_by_size(variants, "whey")
     assert sorted(o["size_label"] for o in out) == ["1kg", "2.5kg"]
+
+
+def test_hsn_weight_uses_main_product_default_flavour_and_matching_stock():
+    config = {
+        "productId": 15, "defaultValues": {"f": "choco"},
+        "attributes": {"f": {"code": "flavour"}, "w": {"code": "content_weight",
+                       "options": [{"id": "1", "label": "500g", "products": ["a", "b"]},
+                                   {"id": "2", "label": "Pack (5x500g)", "products": []}]}},
+        "index": {"a": {"f": "vanille", "w": "1"}, "b": {"f": "choco", "w": "1"}},
+        "salable": {"w": {"1": ["a"]}}, "stockQty": {"a": 5, "b": 0},
+        "optionPrices": {"b": {"finalPrice": {"amount": 22.366001}}},
+    }
+    assert core.configured_weights(config, "14") is None
+    assert core.configured_weights(config, "15") == [
+        {"size": "500g", "price": "22.37", "px_kg": "44.74", "en_stock": False}]
+    assert core.configured_weights(config, "b") == core.configured_weights(config, "15")
+    config["stockQty"]["b"] = 1
+    assert core.configured_weights(config, "15") == []
+    config["defaultValues"] = {}
+    assert core.configured_weights(config, "15") == []

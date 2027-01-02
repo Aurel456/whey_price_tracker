@@ -9,7 +9,7 @@ on:
   push:
     # Republie le site quand le code de génération change (sans re-scraper).
     branches: [main]
-    paths: ['hsn_tracker.py', 'myprotein_tracker.py', 'build.py', 'public_prices.py', 'nutripure_tracker.py', 'merchants_tracker.py', 'decathlon_tracker.py', 'krc_raptor.py', 'protealpes_am.py', 'history_export.py', 'theme.py', 'design/**', 'guide*.py', 'wrangler.toml', 'cloudflare/**', 'd1_sync.py', 'd1_export.py', '.github/workflows/track-prices.yml']
+    paths: ['data/*_prices.csv', 'data/*_products.csv', 'hsn_tracker.py', 'myprotein_tracker.py', 'build.py', 'public_prices.py', 'nutripure_tracker.py', 'merchants_tracker.py', 'decathlon_tracker.py', 'krc_raptor.py', 'protealpes_am.py', 'history_export.py', 'theme.py', 'design/**', 'guide*.py', 'wrangler.toml', 'cloudflare/**', 'd1_sync.py', 'd1_export.py', '.github/workflows/track-prices.yml']
 
 permissions:
   contents: write  # commit de data/

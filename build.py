@@ -9,6 +9,7 @@ Usage:
     python build.py            # toutes les pages + l'API JSON de l'extension
     python build.py --cloudflare  # Worker statique dans cloudflare-dist/
     python build.py --catalogues  # collecte des neuf catalogues fixes
+    python build.py --recover nutripure decathlon  # fiches manquantes du jour par marchand
     python build.py --health   # bilan des relevés du jour, exit 1 si anomalie
     python build.py --excel    # exporte l'historique de chaque site en .xlsx (exports/)
 """
@@ -46,6 +47,28 @@ def build_site() -> None:
     guides.generate(core, SITES)
 
 
+def complete_snapshot(rows, pages, day):
+    expected = {url.rstrip("/") for url in pages}
+    urls = {r["URL"].partition("?")[0].rstrip("/") for r in rows
+            if r["Date"] == day.isoformat() and r["URL"] and (r["Prix (€)"] or 0) > 0}
+    return bool(expected) and expected <= urls
+
+
+def recover(slugs):
+    """Reprendre les catalogues incomplets, sans mélanger plusieurs jours."""
+    unknown = set(slugs) - {cfg.slug for cfg in CATALOGUES}
+    if not slugs or unknown:
+        raise SystemExit("Préciser les marchands parmi " + ", ".join(c.slug for c in CATALOGUES))
+    pending = {}
+    for cfg, pages in CATALOGUES.items():
+        if cfg.slug in slugs:
+            if complete_snapshot(core.load_rows(cfg), pages, date.today()):
+                print(f"{cfg.brand} · relevé déjà complet")
+            else:
+                pending[cfg] = pages
+    return public_prices.run(pending)
+
+
 def health() -> int:
     refused = dict(entry.split(":", 1) for entry in os.getenv("REFUSED", "").split())
     blocked = {cfg: refused[cfg.slug] for cfg in SITES
@@ -53,12 +76,9 @@ def health() -> int:
     ok, lines = core.health_report([cfg for cfg in SITES if cfg not in blocked])
     today = date.today()
     for cfg, code in blocked.items():
-        expected = {url.rstrip("/") for url in CATALOGUES[cfg]}
         rows = core.load_rows(cfg)
         for day in (today, today - timedelta(days=1)):
-            urls = {r["URL"].partition("?")[0].rstrip("/") for r in rows
-                    if r["Date"] == day.isoformat() and r["URL"] and (r["Prix (€)"] or 0) > 0}
-            if expected <= urls:
+            if complete_snapshot(rows, CATALOGUES[cfg], day):
                 lines.append(f"| {cfg.brand} | — | — | ⚠️ HTTP {code}, dernières fiches du {day} |")
                 break
         else:
@@ -76,6 +96,8 @@ def health() -> int:
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
+    if sys.argv[1:2] == ["--recover"]:
+        sys.exit(recover(sys.argv[2:]))
     if "--catalogues" in sys.argv:
         sys.exit(public_prices.run(CATALOGUES))
     if "--cloudflare" in sys.argv:
