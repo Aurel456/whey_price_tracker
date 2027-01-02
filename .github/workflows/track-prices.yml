@@ -9,7 +9,7 @@ on:
   push:
     # Republie le site quand le code de génération change (sans re-scraper).
     branches: [main]
-    paths: ['data/*_prices.csv', 'data/*_products.csv', 'hsn_tracker.py', 'myprotein_tracker.py', 'build.py', 'public_prices.py', 'nutripure_tracker.py', 'merchants_tracker.py', 'decathlon_tracker.py', 'krc_raptor.py', 'protealpes_am.py', 'history_export.py', 'theme.py', 'design/**', 'guide*.py', 'wrangler.toml', 'cloudflare/**', 'd1_sync.py', 'd1_export.py', '.github/workflows/track-prices.yml']
+    paths: ['daily.py', 'data/*_prices.csv', 'data/*_products.csv', 'hsn_tracker.py', 'myprotein_tracker.py', 'build.py', 'public_prices.py', 'nutripure_tracker.py', 'merchants_tracker.py', 'decathlon_tracker.py', 'krc_raptor.py', 'protealpes_am.py', 'history_export.py', 'theme.py', 'design/**', 'guide*.py', 'wrangler.toml', 'cloudflare/**', 'd1_sync.py', 'd1_export.py', '.github/workflows/track-prices.yml']
 
 permissions:
   contents: write  # commit de data/
@@ -88,16 +88,16 @@ jobs:
         # contenir des URL de session et ne doivent pas apparaître en annotation.
         run: |
           set +e
-          python hsn_tracker.py > /dev/null 2>&1 & hsn_pid=$!
+          python daily.py recheck & recovery_pid=$!
           python myprotein_tracker.py > /dev/null 2>&1 & mp_pid=$!
-          python build.py --catalogues
+          python daily.py regular
           catalogues=$?
-          wait "$hsn_pid"; hsn=$?
+          wait "$recovery_pid"; recovery=$?
           wait "$mp_pid"; mp=$?
           echo "catalogues=$catalogues" >> "$GITHUB_OUTPUT"
-          echo "hsn=$hsn" >> "$GITHUB_OUTPUT"
+          echo "recovery=$recovery" >> "$GITHUB_OUTPUT"
           echo "mp=$mp" >> "$GITHUB_OUTPUT"
-          echo "HSN=$hsn / MyProtein=$mp / Catalogues=$catalogues"
+          echo "Reprise=$recovery / MyProtein=$mp / Catalogues=$catalogues"
 
       # Régénère tout docs/ (dashboards, recos, accueil, API) depuis data/, une
       # fois les relevés écrits.
@@ -121,7 +121,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/*_prices.csv data/*_products.csv
+          git add data/*_prices.csv data/*_products.csv data/collection_pauses.csv
           if git diff --staged --quiet; then
             echo "No changes to commit"
           else
@@ -205,14 +205,14 @@ jobs:
         env:
           REFUSED: ${{ steps.track.outputs.refused }}
           CATALOGUES: ${{ steps.track.outputs.catalogues }}
-          HSN: ${{ steps.track.outputs.hsn }}
+          RECOVERY: ${{ steps.track.outputs.recovery }}
           MP: ${{ steps.track.outputs.mp }}
         run: |
           if [ -n "$REFUSED" ]; then
             echo "::warning title=Accès limité::$REFUSED — vérification de la fraîcheur des fiches"
           fi
-          python build.py --health
-          if [[ "$HSN" != 0 || "$MP" != 0 || ( "$CATALOGUES" != 0 && "$CATALOGUES" != 3 ) || ( "$CATALOGUES" == 3 && -z "$REFUSED" ) ]]; then
-            echo "::error::Relevé incomplet (HSN=$HSN, MyProtein=$MP, catalogues=$CATALOGUES)"
+          python daily.py check
+          if [[ "$RECOVERY" != 0 || "$MP" != 0 || ( "$CATALOGUES" != 0 && "$CATALOGUES" != 3 ) || ( "$CATALOGUES" == 3 && -z "$REFUSED" ) ]]; then
+            echo "::error::Relevé incomplet (Reprise=$RECOVERY, MyProtein=$MP, catalogues=$CATALOGUES)"
             exit 1
           fi

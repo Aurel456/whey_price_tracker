@@ -84,13 +84,13 @@ KRC rouvre les commandes à midi et les suspend lorsque la capacité quotidienne
 
 `.github/workflows/track-prices.yml`, tous les jours à 12 h 17 (heure de Paris) :
 
-1. lance HSN et MyProtein en parallèle avec les neuf catalogues fixes, parcourus successivement par `python build.py --catalogues`
+1. lance MyProtein, importe les cinq catalogues Cloudflare avec secours Python et vérifie les marchands intermittents via `daily.py`
 2. `python build.py` reconstruit `docs/` ;
 3. committe `data/` ;
 4. publie `docs/` sur GitHub Pages (source « GitHub Actions » dans Settings → Pages) ;
 5. signale les erreurs de collecte et les chutes anormales de couverture dans le bilan GitHub.
 
-Pour les neuf catalogues fixes, un refus HTTP 403 ou 429 arrête le relevé du marchand. Les fiches partielles ne sont pas enregistrées et aucune relance automatique ne vise ce domaine pendant cette exécution. Le bilan signale un avertissement si toutes les fiches attendues ont un prix sur une même journée, aujourd’hui ou hier. Sinon, le contrôle échoue. Une erreur de lecture reste bloquante pour le bilan. Les prix de la veille ne sont jamais recopiés au jour courant. Les annotations ne reproduisent pas les journaux bruts.
+HSN, Nutripure, Nutrimuscle, Decathlon et Protéalpes repassent en collecte quotidienne dès un relevé valide. Après un refus d’accès, le prochain essai est inscrit dans `data/collection_pauses.csv` à sept jours. Une nouvelle interruption après rétablissement déclenche une alerte, les refus répétés pendant la pause restent visibles dans le résumé. Une erreur technique reste bloquante pour le bilan. Les six autres marchands gardent leurs contrôles quotidiens. Les prix de la veille ne sont jamais recopiés au jour courant.
 
 Un push qui modifie le code de génération republie le site sans re-scraper. `tests.yml` lance pytest à chaque push.
 
@@ -247,7 +247,7 @@ L'alias est local au repo (déjà installé sur ta machine). À refaire après u
 Un workflow [.github/workflows/track-prices.yml](.github/workflows/track-prices.yml) tourne tous les jours à 12 h 17 (heure de Paris) sur les serveurs GitHub. Il :
 
 1. Installe Python + Playwright Chromium (avec cache pour aller plus vite)
-2. Lance `hsn_tracker.py`
+2. Lance les collectes prévues et les contrôles de reprise
 3. Commit + push les nouveaux prix dans le repo
 
 **Avantages** : tracking continu même PC éteint, et chaque jour de prix devient un commit visible dans l'historique git. Gratuit jusqu'à 2000 minutes/mois.

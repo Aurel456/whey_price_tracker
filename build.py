@@ -69,11 +69,15 @@ def recover(slugs):
     return public_prices.run(pending)
 
 
-def health() -> int:
+def health(pauses=None) -> int:
+    pauses = pauses or {}
     refused = dict(entry.split(":", 1) for entry in os.getenv("REFUSED", "").split())
     blocked = {cfg: refused[cfg.slug] for cfg in SITES
                if cfg in CATALOGUES and refused.get(cfg.slug) in ("403", "429")}
-    ok, lines = core.health_report([cfg for cfg in SITES if cfg not in blocked])
+    ok, lines = core.health_report([cfg for cfg in SITES if cfg not in blocked and cfg.slug not in pauses])
+    for cfg in SITES:
+        if cfg.slug in pauses:
+            lines.append(f"| {cfg.brand} | — | — | ⏸ Accès limité, prochain essai le {pauses[cfg.slug]} |")
     today = date.today()
     for cfg, code in blocked.items():
         rows = core.load_rows(cfg)
