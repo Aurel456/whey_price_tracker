@@ -42,3 +42,5 @@ cloudflare-dist/
 # Offres publiques à revalider, hors historique
 .cache/vraiprix/
 cloudflare/remote.toml
+cloudflare/pages.generated.mjs
+cloudflare/pilot.generated.toml
